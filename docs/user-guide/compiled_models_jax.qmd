@@ -474,6 +474,18 @@ of 985 hPa, water vapour included. The Fortran core instead holds that total at 
 throughout the run (`amip_runs.py`), so as the air moistens its dry mass falls by the weight
 of the water vapour, about 2.5 hPa for 25 kg m⁻².
 
+`--land second-best` replaces the bucket by [`SecondBEST`](second_best.qmd):
+
+```bash
+PYTHONPATH=$PWD python examples/amip/run.py --land second-best --soil-levels 20 --out debug_data/amip_soil
+```
+
+The soil is clay everywhere, for climt has no global map of soil types, in `--soil-levels` layers over
+2 m. It starts at 288 K with half of its pores full of water. The albedo of land stays 0.2 (the list has no
+`BareSoilAlbedo`), so that the two runs differ in the soil and in the drag that belongs to it:
+`SurfaceLayerDrag`, which depends on stability, instead of the bucket's constant 0.0011. The choice is
+recorded in `attributes.json`, and `--resume` refuses another one. No long run with it has been made yet.
+
 CO2 is the run's value (380.9 ppm) in both of CORK's tables, and CH4 (1789.7 ppb) in the
 shortwave's, which also has O3 and O2.
 

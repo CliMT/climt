@@ -1,4 +1,4 @@
-"""Earth AMIP on JAX: observed SST, bucket land, land ice, topography and clouds.
+"""Earth AMIP on JAX: observed SST, land with a bucket or a soil, land ice, topography and clouds.
 
 Usage::
 
@@ -12,6 +12,11 @@ One compiled ``climt.build_gcm`` model at 95x48, 10 minute steps. In order:
 (``surface_fluxes="external"``), the dynamics, then the surfaces: ``DataOcean``
 on the sea (bulk fluxes), ``BucketHydrology`` on land and ``LandIceSurface`` on
 Antarctica and Greenland (their own fluxes).
+
+``--land second-best`` puts ``SecondBEST`` on land instead: a soil of clay with ``--soil-levels`` layers over
+2 m (20: 0.1 m each), which rain wets and evaporation dries. It starts at the initial surface temperature with
+half of its pores full of water. The albedo of land stays the AMIP's, so that the runs differ in the soil, and in
+the drag that belongs to it: ``SurfaceLayerDrag`` instead of the bucket's constant 0.0011.
 
 The physics is built in ``examples/amip/physics.py``, which
 ``examples/simcloud_test/amip_runs.py --radiation cork`` also uses.
@@ -83,6 +88,7 @@ DYCORE_OPTIONS = dict(number_of_damped_levels=settings.DAMPED_LEVELS,
                       damping_timescale=settings.DAMPING_DAYS * 86400.0,
                       topography_filter_factor=None)
 BACKENDS = ("jax", "numba")
+LANDS = ("bucket", "second-best")
 
 
 class Setup(NamedTuple):
@@ -93,13 +99,38 @@ class Setup(NamedTuple):
     surface: CoupledSurface
 
 
-def make_surface(sst, land_ice_levels):
+def make_land(land):
+    """The model of the ``"land"`` cells, one of ``LANDS``."""
+    if land == "bucket":
+        return climt.BucketHydrology(soil_moisture_max=settings.SOIL_MOISTURE_MAX,
+                                     minimum_wind_speed=settings.MINIMUM_WIND_SPEED)
+    if land == "second-best":
+        # without BareSoilAlbedo: the state keeps the AMIP's albedo of land
+        return climt.SecondBEST(
+            diagnostics=[climt.SoilProperties(),
+                         climt.SurfaceLayerDrag(minimum_wind_speed=settings.MINIMUM_WIND_SPEED)],
+            minimum_wind_speed=settings.MINIMUM_WIND_SPEED)
+    raise ValueError(f"land must be one of {LANDS}, got {land!r}")
+
+
+def set_land(state, model):
+    """The initial state of the land model, in place."""
+    if isinstance(model, climt.BucketHydrology):
+        state["lwe_thickness_of_soil_moisture_content"].values[:] = settings.SOIL_MOISTURE_MAX
+        state["soil_layer_thickness"].values[:] = settings.SOIL_LAYER_THICKNESS
+        return
+    state["soil_type"].values[:] = settings.SOIL_TYPE
+    porosity = climt.SoilProperties()(state)["soil_porosity"].values
+    state["soil_liquid_water_content"].values[:] = settings.INITIAL_SOIL_SATURATION * porosity
+    state["soil_ice_content"].values[:] = 0.0
+    state["soil_temperature"].values[:] = settings.INITIAL_SURFACE_TEMPERATURE
+
+
+def make_surface(sst, land_ice_levels, land="bucket"):
     """``interval=None`` on all three: every surface is called every step."""
     return CoupledSurface([
         Surface(climt.DataOcean(sst_dataset=sst, compute_fluxes=False), "sea"),
-        Surface(climt.BucketHydrology(soil_moisture_max=settings.SOIL_MOISTURE_MAX,
-                                      minimum_wind_speed=settings.MINIMUM_WIND_SPEED),
-                "land", fluxes="model"),
+        Surface(make_land(land), "land", fluxes="model"),
         Surface(climt.LandIceSurface(levels=land_ice_levels,
                                      albedo=settings.ALBEDO_VALUES["land_ice"],
                                      implicit_fluxes=True,
@@ -119,12 +150,13 @@ def check_land_ice_height(state, land_ice):
 
 
 def make_setup(nx=95, ny=48, nz=28, qcl_val=settings.SIMCLOUD_QCL_VAL, start=datetime(2000, 1, 1),
-               sst=None, land_mask=None, land_ice_levels=2000):
+               sst=None, land_mask=None, land_ice_levels=2000, land="bucket",
+               soil_levels=settings.SOIL_LEVELS):
     """Set the constants, build the components and the initial state.
 
     The state is that of ``amip_runs.py``'s ``fresh_state``: isothermal, the
     surface pressure in balance with the (Hoskins-filtered) topography, full
-    buckets, the land ice's initial columns, and the surfaces primed (so the
+    buckets (or a soil half full, with ``land="second-best"``), the land ice's initial columns, and the surfaces primed (so the
     sea has its first SST).
     """
     from gfs_dynamical_core.component_jax import GFSDynamicsJAX
@@ -132,10 +164,11 @@ def make_setup(nx=95, ny=48, nz=28, qcl_val=settings.SIMCLOUD_QCL_VAL, start=dat
 
     set_constants()
     diagnostics, tendencies = make_physics(nx, ny, qcl_val)
-    surface = make_surface(SST_PATH if sst is None else sst, land_ice_levels)
+    surface = make_surface(SST_PATH if sst is None else sst, land_ice_levels, land)
     land_mask = climt.LandMask() if land_mask is None else land_mask
 
-    grid = climt.get_grid(nx=nx, ny=ny, nz=nz)
+    soil = {} if land == "bucket" else {"n_soil_interface_levels": soil_levels}
+    grid = climt.get_grid(nx=nx, ny=ny, nz=nz, **soil)
     dycore = GFSDynamicsJAX(tendencies, **DYCORE_OPTIONS)
     state = climt.get_default_state([dycore], grid_state=grid)
     models = [s.model for s in surface.surfaces]
@@ -147,8 +180,7 @@ def make_setup(nx=95, ny=48, nz=28, qcl_val=settings.SIMCLOUD_QCL_VAL, start=dat
     state["time"] = start
     state["surface_temperature"].values[:] = settings.INITIAL_SURFACE_TEMPERATURE
     state["specific_humidity"].values[:] = settings.INITIAL_SPECIFIC_HUMIDITY
-    state["lwe_thickness_of_soil_moisture_content"].values[:] = settings.SOIL_MOISTURE_MAX
-    state["soil_layer_thickness"].values[:] = settings.SOIL_LAYER_THICKNESS
+    set_land(state, surface.surfaces[1].model)
     state["surface_longwave_emissivity"].values[:] = 1.0
     state.update(land_mask(state))
 
@@ -172,12 +204,14 @@ def make_setup(nx=95, ny=48, nz=28, qcl_val=settings.SIMCLOUD_QCL_VAL, start=dat
 
 
 def build_amip(nx=95, ny=48, nz=28, dt_minutes=10, backend="jax", qcl_val=settings.SIMCLOUD_QCL_VAL,
-               start=datetime(2000, 1, 1), sst=None, land_mask=None, land_ice_levels=2000):
+               start=datetime(2000, 1, 1), sst=None, land_mask=None, land_ice_levels=2000,
+               land="bucket", soil_levels=settings.SOIL_LEVELS):
     """The compiled AMIP model and its initial state.
 
     ``sst`` is a path or Dataset for ``DataOcean`` (default: climt's Earth
     climatology); ``land_mask`` is a ``LandMask`` (default: climt's Earth
-    geography and topography). The constants set here are global.
+    geography and topography). ``land`` is one of ``LANDS``; ``soil_levels`` is
+    the number of layers of the soil of ``"second-best"``. The constants set here are global.
     """
     if backend not in BACKENDS:
         raise ValueError(f"backend must be one of {BACKENDS}, got {backend!r}")
@@ -189,7 +223,8 @@ def build_amip(nx=95, ny=48, nz=28, dt_minutes=10, backend="jax", qcl_val=settin
 
     jax.config.update("jax_enable_x64", True)
     setup = make_setup(nx=nx, ny=ny, nz=nz, qcl_val=qcl_val, start=start, sst=sst,
-                       land_mask=land_mask, land_ice_levels=land_ice_levels)
+                       land_mask=land_mask, land_ice_levels=land_ice_levels, land=land,
+                       soil_levels=soil_levels)
     model = climt.build_gcm(
         setup.state,
         timestep=timedelta(minutes=dt_minutes),
@@ -266,7 +301,8 @@ def _write_attributes(run_dir: Path, attrs: dict, resume: bool) -> None:
     """
     path = run_dir / "attributes.json"
     if resume and path.exists():
-        saved = json.loads(path.read_text())
+        # a record from before the choice of land is one of a run with the bucket
+        saved = {"land": "bucket", "soil_levels": None, **json.loads(path.read_text())}
         for name, value in attrs.items():
             if saved.get(name) != value:
                 raise ValueError(f"--resume: {run_dir} has {name}={saved.get(name)!r}, "
@@ -297,20 +333,21 @@ def _report(model, run_dir, day, t0):
 
 def run(years, nx=95, ny=48, nz=28, dt_minutes=10, backend="jax", out=DEFAULT_OUT, resume=False,
         qcl_val=settings.SIMCLOUD_QCL_VAL, start=datetime(2000, 1, 1), land_ice_levels=2000,
-        report_every=10, sst=None):
+        report_every=10, sst=None, land="bucket", soil_levels=settings.SOIL_LEVELS):
     """Run to ``start`` + round(365 ``years``) days; return the store's path."""
     days = round(365 * years)
     if days < 1:
         raise ValueError(f"years must give at least one day, got {years}")
     model, state = build_amip(nx=nx, ny=ny, nz=nz, dt_minutes=dt_minutes, backend=backend,
                               qcl_val=qcl_val, start=start, sst=sst,
-                              land_ice_levels=land_ice_levels)
+                              land_ice_levels=land_ice_levels, land=land, soil_levels=soil_levels)
     run_dir = Path(out) / f"amip_nz{nz}"
     _write_attributes(run_dir, dict(
         nx=nx, ny=ny, nz=nz, dt_minutes=float(dt_minutes), qcl_val=float(qcl_val),
         **settings.SIMCLOUD_CRITICAL_HUMIDITY, damped_levels=settings.DAMPED_LEVELS,
         damping_days=settings.DAMPING_DAYS, start=start.isoformat(), land_ice_levels=land_ice_levels,
-        sst=str(SST_PATH if sst is None else sst)), resume)
+        sst=str(SST_PATH if sst is None else sst),
+        land=land, soil_levels=None if land == "bucket" else soil_levels), resume)
     plan = make_plan(run_dir, resume="latest" if resume else None)
     end = start + timedelta(days=days)
     model.run_until(start, outputs=plan)     # no steps: restores from a checkpoint
@@ -347,6 +384,9 @@ def main(argv=None):
     parser.add_argument("--dt", type=float, default=10, dest="dt_minutes")
     parser.add_argument("--qcl-val", type=float, default=settings.SIMCLOUD_QCL_VAL)
     parser.add_argument("--land-ice-levels", type=int, default=2000)
+    parser.add_argument("--land", default="bucket", choices=LANDS)
+    parser.add_argument("--soil-levels", type=int, default=settings.SOIL_LEVELS,
+                        help="layers of the soil over 2 m, with --land second-best")
     parser.add_argument("--report-every", type=int, default=10)
     return run(**vars(parser.parse_args(argv)))
 

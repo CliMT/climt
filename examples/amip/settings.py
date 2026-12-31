@@ -39,6 +39,10 @@ RADIATION_TIME_STEP = timedelta(hours=1)    # the radiation runs this often
 
 SOIL_MOISTURE_MAX = 0.15     # m, BucketHydrology's default bucket size
 SOIL_LAYER_THICKNESS = 1.0   # m; climt's default of 50 m stores dry-season heat for weeks (notes, finding 6)
+# With --land second-best (run.py): climt has no global map of soil types.
+SOIL_TYPE = "clay"
+SOIL_LEVELS = 20             # over 2 m, so 0.1 m each: thin enough for a daily cycle
+INITIAL_SOIL_SATURATION = 0.5    # share of the pores
 ALBEDO_VALUES = {'sea': 0.07, 'land': 0.20, 'land_ice': 0.60}
 
 # The least wind the surface heat and moisture fluxes use, m s^-1. In calm air the ice skin
