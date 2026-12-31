@@ -1,7 +1,7 @@
 """The steps an ``Output`` is made of.
 
 A :class:`Transform` acts at one time: ``PressureLevels``, ``ZonalMean``,
-``GlobalMean``.  A :class:`TimeStep` takes a period and passes one result on at
+``GlobalMean``, ``BoxMean``.  A :class:`TimeStep` takes a period and passes one result on at
 its end: ``Sample``, ``Mean``, ``Min``, ``Max``.  Both run where the model runs,
 written against ``xp`` (numpy or ``jax.numpy``), and never branch on an array
 value, so they can be traced.  A :class:`HostStep` is Python on numpy copies
@@ -17,6 +17,7 @@ from climt.io.schedule import Every, Monthly
 from climt.io.signature import value_repr
 
 _DEGREES = ("degrees_north", "degree_north", "degrees", "degree", "deg", "degrees_N", "degN")
+_DEGREES_EAST = ("degrees_east", "degree_east", "degrees", "degree", "deg", "degrees_E", "degE")
 _RADIANS = ("radian", "radians", "rad")
 
 
@@ -215,6 +216,100 @@ class GlobalMean(Transform):
                 w = w.T
         w = w.reshape(shape)
         return _masked_mean(xp, array, w, (ia, io), skip_nan), self.spec(spec)
+
+
+def _degrees(name, fields, specs, dim, degrees, xp):
+    """The coordinate ``name`` along ``dim`` alone, in degrees; one with both
+    horizontal dims is taken to be the same along the other."""
+    value = xp.asarray(fields[name], dtype=xp.float64)
+    units = specs[name].units
+    if value.ndim == 2:
+        value = xp.moveaxis(value, specs[name].dims.index(dim), 0)[:, 0]
+    if units in _RADIANS:
+        return xp.rad2deg(value)
+    if units not in degrees:
+        raise ValueError(f"{name} has units {units!r}; expected degrees or radians")
+    return value
+
+
+class BoxMean(Transform):
+    """Area-weighted mean over the box ``lat=(south, north)``, ``lon=(west, east)``, degrees.
+
+    A cell's weight is the area of its overlap with the box: (difference of
+    sin latitude) x (difference of longitude). So a box of a few cells keeps
+    its edges, instead of taking or leaving whole cells.
+
+    The grid is a global one of latitudes and longitudes. Cell edges lie midway
+    between cell centres, and at the poles. Longitudes count modulo 360: with
+    ``west > east`` the box crosses the date line or Greenwich, so
+    ``lon=(350, 10)`` is 20 degrees wide and ``lon=(0, 360)`` goes all the way
+    round.
+
+    NaN in the box propagates, unless ``skip_nan``; outside it is not read."""
+
+    requires = ("latitude", "longitude")
+
+    def __init__(self, lat, lon):
+        south, north = (float(x) for x in lat)
+        west, east = (float(x) for x in lon)
+        if not -90.0 <= south < north <= 90.0:
+            raise ValueError(f"BoxMean needs lat=(south, north) with -90 <= south < north <= 90, "
+                             f"not {lat!r}")
+        if not 0.0 < abs(east - west) <= 360.0:
+            raise ValueError(f"BoxMean needs lon=(west, east), two longitudes that differ by at "
+                             f"most 360 degrees, not {lon!r}")
+        self.lat = (south, north)
+        self.lon = (west, east)
+
+    def __repr__(self):
+        return f"BoxMean(lat={self.lat}, lon={self.lon})"
+
+    def cell_methods(self):
+        return "area: mean"
+
+    def spec(self, spec):
+        _need_dims("BoxMean", spec, ("lat", "lon"))
+        return _drop(spec, ("lat", "lon"))
+
+    def _latitude_weights(self, centres, xp):
+        """Difference of sin latitude over the part of each cell in the box."""
+        first = xp.where(centres[0] > centres[-1], 90.0, -90.0)
+        edges = xp.concatenate([first[None], 0.5 * (centres[1:] + centres[:-1]), -first[None]])
+        low = xp.maximum(xp.minimum(edges[1:], edges[:-1]), self.lat[0])
+        high = xp.minimum(xp.maximum(edges[1:], edges[:-1]), self.lat[1])
+        return xp.where(high > low, xp.sin(xp.deg2rad(high)) - xp.sin(xp.deg2rad(low)), 0.0)
+
+    def _longitude_weights(self, centres, xp):
+        """Degrees of longitude of the part of each cell in the box."""
+        west, box = self.lon[0], (self.lon[1] - self.lon[0]) % 360.0 or 360.0
+        if centres.shape[0] == 1:
+            return xp.full((1,), box)
+        # To the next centre, the short way round: negative where longitude decreases.
+        after = (xp.roll(centres, -1) - centres + 180.0) % 360.0 - 180.0
+        before = xp.roll(after, 1)
+        width = 0.5 * xp.abs(before + after)
+        start = (centres - 0.5 * xp.where(after > 0, before, -after) - west) % 360.0
+        # Degrees east of the box's western edge: the cell is [start, start + width],
+        # the box [0, box] and, once round, [360, 360 + box].
+        end = start + width
+        return (xp.maximum(xp.minimum(end, box) - start, 0.0)
+                + xp.maximum(xp.minimum(end, 360.0 + box) - 360.0, 0.0))
+
+    def transform(self, array, spec, fields, specs, xp, skip_nan=False):
+        _need_dims("BoxMean", spec, ("lat", "lon"))
+        lat = self._latitude_weights(
+            _degrees("latitude", fields, specs, "lat", _DEGREES, xp), xp)
+        lon = self._longitude_weights(
+            _degrees("longitude", fields, specs, "lon", _DEGREES_EAST, xp), xp)
+        ia, io = spec.dims.index("lat"), spec.dims.index("lon")
+        w = lat[:, None] * lon[None, :]
+        if ia > io:
+            w = w.T
+        shape = [1] * len(spec.dims)
+        shape[ia], shape[io] = lat.shape[0], lon.shape[0]
+        w = w.reshape(shape)
+        inside = xp.where(w > 0, xp.asarray(array, dtype=xp.float64), 0.0)
+        return _masked_mean(xp, inside, w, (ia, io), skip_nan), self.spec(spec)
 
 
 class ZonalMean(Transform):

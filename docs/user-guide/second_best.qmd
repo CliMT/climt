@@ -114,7 +114,9 @@ $$
 
 using per-cell `surface_roughness_length` ($z_0$), lowest-level wind speed
 floored at `minimum_wind_speed`, and stability factor $\epsilon = 1.0$ over
-`"sea"` and `"sea_ice"` else `0.01`. The lowest-level height is
+`"sea"` and `"sea_ice"` else `0.01`. In stable air $Ri$ is limited to
+$0.25 / (1.0004\,\epsilon)$ (BEST Eq. 6.6), where both coefficients are close to
+zero. The lowest-level height is
 $z_1 = \max((R_d T_1 / g)\,\ln(p_s / p_1),\,2\text{ m})$.
 
 ### 3. Surface albedo (`BareSoilAlbedo`)
@@ -299,7 +301,8 @@ are land, and of what soil, is fixed when the model is compiled. Every member of
 `specific_humidity_at_2m`, `eastward_wind_at_10m`, or `northward_wind_at_10m`.
 Those diagnostics are owned by
 [`SurfaceLayerDiagnostics`](../api/SurfaceLayerDiagnostics.qmd), which uses
-the same BEST surface-layer profile with `surface_specific_humidity` (no
+the same BEST surface-layer profile (in unstable air that of Geleyn, 1988), for
+dry static energy in the case of temperature, with `surface_specific_humidity` (no
 evaporative $\beta$ correction over dry soil).
 :::
 

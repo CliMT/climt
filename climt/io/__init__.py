@@ -14,6 +14,7 @@ _LAZY = {
     "Transform": "climt.io.steps",
     "PressureLevels": "climt.io.steps",
     "GlobalMean": "climt.io.steps",
+    "BoxMean": "climt.io.steps",
     "ZonalMean": "climt.io.steps",
     "TimeStep": "climt.io.steps",
     "Sample": "climt.io.steps",

@@ -29,11 +29,55 @@ Unreleased
   (``--soil-levels``, default 20 over 2 m). The default is still the bucket. Its output has the soil's water, ice and
   temperature, evaporation and both runoff rates, as daily means over land and monthly maps, and the water in
   the soil at the end of each day and month, so that the water budget can be closed from the files.
+* **Added** — ``build_gcm(stochastic=climt.SPPT(...))`` multiplies the summed physics tendencies of
+  temperature, wind and humidity by a random pattern (SPPT). A restart repeats the run bit for bit, and
+  ``JaxGCM.reseed`` gives a carry another random key. Without it results do not change. SPPT does not
+  conserve water or energy: what it adds to each column is in two new quantities,
+  ``tendency_of_atmosphere_mass_content_of_water_vapor_due_to_stochastic_perturbation`` and
+  ``tendency_of_atmosphere_enthalpy_content_due_to_stochastic_perturbation``.
+* **Added** — ``build_gcm(stochastic=climt.VorticityNoise(...))`` adds a random wind tendency without
+  divergence, the same at all levels times a taper: backscatter with a constant amplitude, for where the
+  physics tendencies are too small for SPPT to matter. ``stochastic=(SPPT(...), VorticityNoise(...))`` does
+  both. The kinetic energy it adds to each column is the new quantity
+  ``tendency_of_atmosphere_kinetic_energy_content_due_to_stochastic_perturbation``. A checkpoint now says
+  which noise its run had, and a model with another kind or other settings refuses it.
+* **Added** — ``examples/aquaplanet/run.py`` takes ``--vorticity-noise RATE`` and ``--noise-seed N``, and
+  ``examples/aquaplanet/clone_spread.py`` measures how fast clones of one checkpoint part with SPPT, with
+  the random wind, or after one perturbation of surface pressure.
+* **Added** — the JAX GCM of ``examples/aquaplanet`` reports temperature and humidity at 2 m, and takes
+  ``--sppt STD`` and ``--sppt-seed N``. Its checkpoints from before cannot be continued: they lack the new
+  fields.
+* **Added** — ``ensemble_run_function(n_steps, plan)`` of ``JaxGCM`` and ``JaxColumnModel`` steps many
+  members in one call, with radiation still computed on its own steps only.
+* **Added** — ``climt.io.BoxMean(lat=(south, north), lon=(west, east))``, the area-weighted mean over a box
+  in an output plan. A cell counts for the area it shares with the box; ``west > east`` crosses the date line
+  or Greenwich.
 * **Added** — ``BulkMicrophysics``, a ``Stepper`` that carries cloud water and rain in a column and lets
   the rain fall and evaporate, for the condensible of the loaded planet. Heat (c_pd T + L_v q) and water
   close to round-off, with NumPy and JAX. A layer is all cloud or none, and there is no ice. It is not a
   default anywhere. Rain is the new quantity ``mass_fraction_of_liquid_precipitation_in_air``. The fall is
   climt-fv's ``settle_column``.
+* **Fixed** — ``SurfaceLayerDiagnostics`` uses an unstable profile in unstable air (Geleyn, 1988), and
+  ``air_temperature_at_2m``, ``specific_humidity_at_2m`` and the 10 m wind change there. The stable profile
+  it used everywhere could overshoot the lowest level's value and was cut off at it. With ground 15 K warmer
+  than air at 300 K, in a wind of 3 m s^-1, the profile alone makes 2 m warmer by 0.6 K for a roughness length
+  of 1 cm and by 2.1 K for 10 cm, and the 10 m wind is 2.9 and 2.8 m s^-1 instead of 3. Over sea the 2 m
+  temperature changes by about 0.02 K or less in winds from 5 m s^-1, and by up to 0.2 K in weak wind.
+  Columns are judged by their drag: those whose drag is at or below neutral keep their values.
+  ``C_Dh = 0`` or ``C_Dm = 0`` no longer gives NaN, and the JAX gradients of this component and of
+  ``SurfaceLayerDrag`` are finite at neutral.
+* **Fixed** — ``SurfaceLayerDrag`` limits the Richardson number in stable air as BEST does (Eq. 6.6):
+  0.25 over sea and 25 over land. Beyond that the momentum drag over sea grew again, to 9 times its neutral
+  value at a Richardson number of 1 and 49 times at 2; both coefficients now stay close to zero. Over sea
+  this is not rare: with a lowest level at 60 m the limit is reached where the air is warmer than the sea by
+  about 0.12 K times the square of the wind in m s^-1, 1.1 K at 3 m s^-1 and 2.9 K at 5 m s^-1. Air 2 K warmer than
+  the sea at 3 m s^-1 now has 0.5 instead of 2.2 m s^-1 at 10 m. Over land it changes ``SecondBEST``, rarely. Drag at smaller Richardson numbers is the same bit for bit.
+* **Fixed** — ``air_temperature_at_2m`` of ``SurfaceLayerDiagnostics`` follows the dry adiabat in a
+  well-mixed layer. The profile is now that of dry static energy, T + g z / c_p, and not of temperature, which
+  left out up to g (z1 - 2 m) / c_p: 0.57 K for a lowest level at 60 m. 2 m is warmer by most of that in unstable
+  air and hardly changes in very stable air. The hot ground above now gives 301.2 K and 302.6 K in all, instead
+  of 300 K; sea 2 K warmer than air at 298 K, in 6 m s^-1, gives 298.86 K instead of 298.38 K. g and c_p are
+  those of the loaded planet. Humidity and wind do not change.
 * **Changed** — climt-fv moves the heat of ``CodronOcean``: the component returns the mass fluxes of
   its currents and its diffusivity, and climt-fv's ``layered_transport`` and ``horizontal_diffusion``
   do the rest. Results are the same to round-off, with NumPy and JAX, which now run the same source.
