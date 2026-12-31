@@ -69,8 +69,10 @@ def soil_water_step(X_w, X_i, dz, dt, rain, evaporation, porosity, retention_exp
     Step 4 solves each layer with ``settle_column``'s 10 Newton steps. They reach round-off while
     K0 dt / (porosity dz) is below 0.6: always in clay, in sand for steps up to 20 s for each cm of a layer. Beyond
     that a column of thin sand layers that is full of water lets out too little, by 0.3 % in its first step at 1.2, by
-    14 % at 1.8 and by up to 70 % at 11 (10 cm, one hour). It makes up for that in the next hours, and once
-    the sand has drained a little, the error is gone.
+    14 % at 1.8 and by up to 70 % at 11 (10 cm, one hour). If no more rain comes, it makes up for that in the next hours.
+    While it rains on full sand it does not, and rain that the sand could take runs off: with 36 mm/h, a tenth of what
+    full sand conducts, on layers of 2 cm in steps of one hour, 25 mm in every hour; with layers of 10 cm or steps
+    of 10 minutes, none. https://github.com/CliMT/climt-fv/issues/181 has a better start for the Newton steps.
     """
     xp = array_namespace(X_w, X_i, dz, rain, evaporation, porosity, retention_exponent, saturated_conductivity,
                          saturated_suction_head)

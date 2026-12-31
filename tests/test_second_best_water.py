@@ -274,6 +274,43 @@ def test_jax_equals_numpy():
                 np.testing.assert_allclose(np.asarray(a), b, rtol=1e-12, atol=1e-13 * size)
 
 
+# --- the formulas, each on its own ---------------------------------------------------------------
+
+@every_soil
+@pytest.mark.parametrize("wetness", [(0.6, 0.8), (0.9, 0.5)])
+def test_diffusion_has_the_diffusivity_of_the_formula(soil, wetness):
+    """A hundredth of a second in two layers, too short for D to change. Less the same step without suction, what passed between them is
+    D (X_lower - X_upper) / dz, with D = B K0 psi0 / porosity W^(B + 2), the mean of the two layers."""
+    porosity, exponent, conductivity, head = hydraulics(soil)
+    dz, dt, none = 0.1, 0.01, np.zeros(1)
+    X_w = np.array(wetness)[:, None] * porosity
+
+    def after(suction):
+        return soil_water_step(X_w, 0 * X_w, dz, dt, none, none, porosity, exponent, conductivity, suction)[0]
+
+    passed = (after(head) - after(0 * head)) * dz / dt
+    D = [exponent * conductivity * head / porosity * W ** (exponent + 2.0) for W in wetness]
+    upward = 0.5 * (D[0] + D[1]) * (X_w[0] - X_w[1]) / dz
+    np.testing.assert_allclose(passed[1], upward, rtol=1e-3)
+    np.testing.assert_allclose(passed[0], -upward, rtol=1e-3)
+
+
+@pytest.mark.parametrize("soil, dt", [("clay", 600.0), ("sand", 5.0)])
+@pytest.mark.parametrize("ice", [0.0, 0.25])
+def test_rain_above_the_capacity_runs_off(soil, dt, ice):
+    """The capacity is K0 [1 + B psi0 / (dz/2) (1 - W)] with half of the free pores full: 2.1e-5 m/s in clay and
+    9e-4 m/s in sand. What evaporates in the step makes room for as much more."""
+    porosity, exponent, conductivity, head = hydraulics(soil)
+    X_i = np.full((3, 1), ice) * porosity
+    X_w = 0.5 * (porosity - X_i)
+    capacity = {"clay": 1e-6 * (1 + 10 * 0.2 / 0.05 * 0.5), "sand": 1e-4 * (1 + 4 * 0.2 / 0.05 * 0.5)}[soil]
+    for rain, evaporation, expected in ((2.0 * capacity, 0.0, capacity), (2.0 * capacity, 0.1 * capacity, 0.9 * capacity),
+                                        (0.99 * capacity, 0.0, 0.0)):
+        _, runoff, _ = soil_water_step(X_w, X_i, 0.1, dt, np.full(1, rain), np.full(1, evaporation), porosity, exponent,
+                                       conductivity, head)
+        np.testing.assert_allclose(runoff, expected, rtol=1e-5, atol=1e-18)
+
+
 # --- the limit on evaporation (BEST Section 8) ----------------------------------------------------
 
 RHO, LV, LF = 1000.0, 2.5e6, 3.3e5
@@ -538,6 +575,22 @@ def test_soil_loses_what_the_air_gains(options):
     lost = (before[LIQUID] - state[LIQUID]).sum() * 0.1
     assert lost > 1e-5
     np.testing.assert_allclose(lost, diagnostics[LATENT][0] / heat * 3600.0, rtol=1e-9)
+
+
+@every_soil
+def test_evaporation_stops_at_the_reserve(soil):
+    """A wet layer of 0.2 mm under a strong wind for an hour: all its liquid evaporates but 1 % of the pores, and with
+    no more than that in it nothing does. (Without the implicit correction, which could ask for more.)"""
+    component, thickness = SecondBEST(implicit_surface_flux=False, drains=False), 2e-4
+    porosity = hydraulics(soil)[0][0]
+    for liquid in (0.8 * porosity, 0.6 * porosity):
+        state = raw_state(soil, n=5, thickness=thickness, **{LIQUID: liquid, "eastward_wind": 20.0})
+        diagnostics, _ = advance(component, state, 3600.0)
+        np.testing.assert_allclose(diagnostics["evaporation_rate"] * 3600.0, (liquid - 0.01 * porosity) * thickness,
+                                   rtol=1e-12)
+    state = raw_state(soil, n=5, thickness=thickness, **{LIQUID: 0.01 * porosity, "eastward_wind": 20.0})
+    diagnostics, _ = advance(component, state, 3600.0)
+    np.testing.assert_allclose(diagnostics["evaporation_rate"], 0.0, atol=1e-25)
 
 
 def test_evaporation_that_outruns_its_water_is_cut_and_its_heat_stays(monkeypatch):

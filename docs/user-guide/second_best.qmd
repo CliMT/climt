@@ -236,9 +236,12 @@ of wind, evaporates 4.8 mm/day at first and 0.9 mm/day after 30 days, when its s
 - The rain that enters is limited by the wetness at the start of the step. In clay with layers of 0.1 m under
   showers of 18 mm/h, 6 % less runs off with a step of an hour than with half an hour, and the water left after a
   month differs by 2.4 %; from 10 to 5 minutes it is 0.9 %. Sand and thicker layers depend less on it.
-- A column of thin sand layers full of water drains too slowly in its first hours, by half in the first hour with
-  layers of 0.1 m and a step of an hour, because `settle_column` takes a fixed number of iterations. The water
-  still closes, and the difference is gone within a day. Clay is not affected.
+- Thin sand layers full of water drain too slowly in long steps, because `settle_column` takes a fixed number of
+  iterations ([climt-fv issue 181](https://github.com/CliMT/climt-fv/issues/181)). With layers of 0.1 m and a
+  step of an hour, half of what should leave a full column does in the first hour. If it stays dry, the column
+  catches up within a day. While it rains it does not, and too much runs off: in full sand with layers of 2 cm
+  and steps of an hour, 76 of the 108 mm that fall in 3 hours at 36 mm/h, though full sand conducts 360 mm/h. With
+  steps of 10 minutes, or with layers of 0.1 m, none of it runs off. The water always closes, and clay is not affected.
 :::
 
 ::: {.callout-note}
