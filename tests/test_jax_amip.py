@@ -355,3 +355,47 @@ def test_land_choice_is_recorded_in_attributes(tmp_path, monkeypatch):
         amip.main(["--out", str(tmp_path / "bucket"), "--resume"])
     with pytest.raises(ValueError, match="land='bucket'"):
         amip.main(["--out", str(tmp_path / "bucket"), "--resume", "--land", "second-best"])
+
+
+def test_water_budget_of_the_soil_closes_from_the_written_output(tmp_path):
+    """Three days over the end of a month. The day's change of the water in the soil, over land, is the day's mean rain
+    less evaporation and runoff; and so in every column over the days of January."""
+    run_dir = amip.run(3 / 365, nx=NX, ny=NY, nz=NZ, land_ice_levels=ICE_LEVELS, out=str(tmp_path),
+                       start=datetime(2000, 1, 30), land="second-best", soil_levels=8)
+    written = climt.io.open_run(run_dir)
+
+    def gained(means):
+        rain = means["convective_precipitation_rate"] / 86.4e6 + means["stratiform_precipitation_rate"]
+        assert means["convective_precipitation_rate"].attrs["units"] == "mm day^-1"
+        assert float(rain.max()) > 1e-10 and float(means["evaporation_rate"].max()) > 1e-9        # m/s
+        return rain - means["evaporation_rate"] - means["runoff_rate"] - means["subsurface_runoff_rate"]
+
+    means, ends = written["time_mean_1d_land_mean"], written["end_of_1d_land_mean"]
+    assert means.sizes["time"] == ends.sizes["time"] == 3
+    half_full = 0.5 * 0.6 * 8 * 2.0 / 7.0           # m, clay
+    store = np.concatenate([[half_full], ends["soil_water_storage"].values])
+    np.testing.assert_allclose(np.diff(store), gained(means).values * 86400.0, rtol=0, atol=1e-13)
+    # the means are over land: water, temperature and a flux that is not 0 on the sea
+    for name in ("soil_liquid_water_content", "soil_ice_content", "soil_temperature"):
+        assert means[name].dims == ("time", "soil_interface_levels") and np.isfinite(means[name].values).all()
+    np.testing.assert_allclose((means["soil_liquid_water_content"] + means["soil_ice_content"]).sum(
+        "soil_interface_levels") * 2.0 / 7.0, means["soil_water_storage"], rtol=1e-12)
+
+    month = written["time_mean_monthly"].isel(time=0)
+    end = written["end_of_month"]["soil_water_storage"].isel(time=0)
+    land = xr.open_dataset(Path(run_dir) / "geography.nc")["area_type"].values.astype(str) == "land"
+    np.testing.assert_allclose(end.values[land] - half_full, gained(month).values[land] * 2 * 86400.0,
+                               rtol=0, atol=1e-13)
+    assert np.ptp(end.values[land]) > 1e-4
+    assert {"soil_liquid_water_content", "soil_ice_content", "soil_temperature"} <= set(month.data_vars)
+
+
+def test_output_of_a_run_with_the_bucket_has_no_soil(tmp_path):
+    plans = [amip.make_plan(tmp_path, land=land) for land in amip.LANDS]
+    default, bucket, soil = ([entry.signature() for entry in plan.outputs]
+                             for plan in (amip.make_plan(tmp_path), *plans))
+    assert default == bucket
+    assert [entry[1] for entry in bucket] == ["time_mean_1d_global_mean", "time_mean_1d_zonal_mean",
+                                              "time_mean_monthly"]
+    assert "soil" not in str(bucket) and "runoff" not in str(bucket)
+    assert soil[:2] == bucket[:2]

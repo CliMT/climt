@@ -486,6 +486,19 @@ The soil is clay everywhere, for climt has no global map of soil types, in `--so
 `SurfaceLayerDrag`, which depends on stability, instead of the bucket's constant 0.0011. The choice is
 recorded in `attributes.json`, and `--resume` refuses another one. No long run with it has been made yet.
 
+The store of such a run also has the soil. `time_mean_1d_land_mean` holds daily means over land of its liquid,
+ice and temperature in every layer, of its water in all layers (`soil_water_storage`, m), and of the evaporation, the
+two runoff rates and the fields of the global means. The monthly maps have them too. `end_of_1d_land_mean` and
+`end_of_month` hold `soil_water_storage` at the end of each day and month, which closes the budget to round-off:
+
+```python
+run = climt.io.open_run("debug_data/amip_soil/amip_nz28")
+day, end = run["time_mean_1d_land_mean"], run["end_of_1d_land_mean"]["soil_water_storage"]
+rain = day["convective_precipitation_rate"] / 86.4e6 + day["stratiform_precipitation_rate"]    # mm/day, m/s
+lost = day["evaporation_rate"] + day["runoff_rate"] + day["subsurface_runoff_rate"]
+end.diff("time") - 86400 * (rain - lost)     # 0
+```
+
 CO2 is the run's value (380.9 ppm) in both of CORK's tables, and CH4 (1789.7 ppb) in the
 shortwave's, which also has O3 and O2.
 

@@ -16,7 +16,8 @@ Antarctica and Greenland (their own fluxes).
 ``--land second-best`` puts ``SecondBEST`` on land instead: a soil of clay with ``--soil-levels`` layers over
 2 m (20: 0.1 m each), which rain wets and evaporation dries. It starts at the initial surface temperature with
 half of its pores full of water. The albedo of land stays the AMIP's, so that the runs differ in the soil, and in
-the drag that belongs to it: ``SurfaceLayerDrag`` instead of the bucket's constant 0.0011.
+the drag that belongs to it: ``SurfaceLayerDrag`` instead of the bucket's constant 0.0011. The store then also
+holds the soil's water, ice and temperature and its water budget (see ``make_plan``).
 
 The physics is built in ``examples/amip/physics.py``, which
 ``examples/simcloud_test/amip_runs.py --radiation cork`` also uses.
@@ -70,6 +71,8 @@ from climt.io import (  # noqa: E402
     Monthly,
     Output,
     OutputPlan,
+    Sample,
+    Transform,
     ZonalMean,
     open_run,
 )
@@ -276,13 +279,56 @@ ZONAL_MEANS = "time_mean_1d_zonal_mean"
 MONTHLY_MAPS = "time_mean_monthly"
 
 
-def make_plan(run_dir, checkpoint_every=timedelta(days=30), resume=None):
-    """Daily global and zonal means, monthly mean maps and checkpoints."""
+# ---- the soil of --land second-best ----
+
+class OnLand(Transform):
+    """The cells of ``SecondBEST``, NaN elsewhere: a ``GlobalMean`` after it is the mean over land."""
+    requires = ("soil_porosity",)       # one of its diagnostics; the coupler leaves 0 on the cells it does not own
+    gives_nan = True
+
+    def cell_methods(self):
+        return "area: where land"
+
+    def apply(self, field, xp, soil_porosity):
+        return xp.where(soil_porosity > 0.0, field, xp.nan)
+
+
+def _soil_water(xp, soil_liquid_water_content, soil_ice_content, height_on_soil_interface_levels):
+    z = height_on_soil_interface_levels
+    thickness = xp.abs(z[1] - z[0]) if z.shape[0] > 1 else 0.5      # of a layer, as SecondBEST has it
+    return (soil_liquid_water_content + soil_ice_content).sum(axis=0) * thickness
+
+
+SOIL_WATER = Derived("soil_water_storage", "m", ("lat", "lon"),
+                     ("soil_liquid_water_content", "soil_ice_content", "height_on_soil_interface_levels"),
+                     _soil_water)
+SOIL_FIELDS = ("soil_liquid_water_content", "soil_ice_content", "soil_temperature", SOIL_WATER,
+               "evaporation_rate", "runoff_rate", "subsurface_runoff_rate")
+LAND_MEANS = "time_mean_1d_land_mean"
+LAND_ENDS = "end_of_1d_land_mean"
+MONTH_ENDS = "end_of_month"
+
+
+def make_plan(run_dir, checkpoint_every=timedelta(days=30), resume=None, land="bucket"):
+    """Daily global and zonal means, monthly mean maps and checkpoints.
+
+    With ``land="second-best"`` also the soil: daily means over land, and maps. Its water at the end of each day
+    and month closes the budget, storage now - storage before = (rain - evaporation - runoff - subsurface runoff)
+    times the length of the day or month: over land from day to day, in each column from month to month."""
     daily_mean = Mean(Every(days=1))
+    soil, soil_fields = [], ()
+    if land == "second-best":
+        soil_fields = SOIL_FIELDS
+        soil = [
+            Output(LAND_MEANS, SCALAR_FIELDS + SOIL_FIELDS, [OnLand(), GlobalMean(), daily_mean]),
+            Output(LAND_ENDS, [SOIL_WATER], [OnLand(), GlobalMean(), Sample(Every(days=1))]),
+            Output(MONTH_ENDS, [SOIL_WATER], [Sample(Monthly())]),
+        ]
     return OutputPlan(run_dir, [
         Output(GLOBAL_MEANS, PROFILE_FIELDS + SCALAR_FIELDS, [GlobalMean(), daily_mean]),
         Output(ZONAL_MEANS, PROFILE_FIELDS + ("latitude",), [ZonalMean(), daily_mean]),
-        Output(MONTHLY_MAPS, SCALAR_FIELDS, [Mean(Monthly())]),
+        Output(MONTHLY_MAPS, SCALAR_FIELDS + soil_fields, [Mean(Monthly())]),
+        *soil,
         Checkpoint(Every(seconds=int(checkpoint_every.total_seconds()))),
     ], resume=resume)
 
@@ -348,7 +394,7 @@ def run(years, nx=95, ny=48, nz=28, dt_minutes=10, backend="jax", out=DEFAULT_OU
         damping_days=settings.DAMPING_DAYS, start=start.isoformat(), land_ice_levels=land_ice_levels,
         sst=str(SST_PATH if sst is None else sst),
         land=land, soil_levels=None if land == "bucket" else soil_levels), resume)
-    plan = make_plan(run_dir, resume="latest" if resume else None)
+    plan = make_plan(run_dir, resume="latest" if resume else None, land=land)
     end = start + timedelta(days=days)
     model.run_until(start, outputs=plan)     # no steps: restores from a checkpoint
     if model.time != start:
