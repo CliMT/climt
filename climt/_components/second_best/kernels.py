@@ -5,6 +5,7 @@ from climt_fv import column_diffusion, settle_column
 
 from ..._core.jax_support import array_namespace
 
+EVAPORATION_RESERVE = 0.01    # share of the pores whose liquid the soil keeps from evaporating (BEST's 1 %)
 LEAST_PORE_SPACE = 1e-6      # m^3/m^3, stands in for no room in the pores where something is divided by it
 LEAST_WETNESS = 1e-9         # below it the speed of the draining water no longer falls
 
@@ -126,6 +127,35 @@ def soil_water_step(X_w, X_i, dz, dt, rain, evaporation, porosity, retention_exp
     return xp.stack(layers), runoff + excess * dz / dt, (through + from_below * dz) / dt
 
 
+def limited_evaporation_efficiency(beta, potential_evaporation, X_w, X_i, rain, porosity, dz, dt, rho_w):
+    """``beta`` no larger than lets the potential evaporation (kg m^-2 s^-1) take, in ``dt``, the top layer's liquid
+    above ``EVAPORATION_RESERVE`` of the pores, its ice and the rain of the step (m/s)."""
+    xp = array_namespace(beta, potential_evaporation, X_w, X_i, rain, porosity)
+    supply = (xp.maximum(X_w[-1] - EVAPORATION_RESERVE * porosity, 0.0) + X_i[-1]) * dz / dt
+    supply = supply + xp.maximum(rain, 0.0)
+    up = potential_evaporation > 0.0
+    return xp.where(up, xp.minimum(beta, rho_w * supply / xp.where(up, potential_evaporation, 1.0)), beta)
+
+
+def take_evaporation(T, X_w, X_i, rain, evaporation, dz, dt, cv, Lv, Lf, rho_w):
+    """``(T, X_w, X_i, evaporation)``: ice melts where the evaporation (m/s) needs it, and the soil pays for it.
+
+    The evaporation takes the rain of the step and the top layer's liquid first, then its ice, which becomes liquid
+    here at the cost of its heat of fusion. The liquid itself leaves in ``soil_water_step``. More than rain, liquid
+    and ice of the top layer cannot evaporate. That can be asked for only where the implicit surface flux raised the
+    evaporation after its efficiency was limited; the heat it would have taken stays in the top layer.
+    """
+    xp = array_namespace(T, X_w, X_i, rain, evaporation)
+    possible = xp.minimum(evaporation, (X_w[-1] + X_i[-1]) * dz / dt + rain)
+    melted = xp.clip((possible - rain) * dt / dz - X_w[-1], 0.0, X_i[-1])
+    warming = rho_w * (Lv * (evaporation - possible) * dt / dz - Lf * melted) / cv
+
+    def with_top(field, change):
+        return xp.concatenate([field[:-1], (field[-1] + change)[None]])
+
+    return with_top(T, warming), with_top(X_w, melted), with_top(X_i, -melted), possible
+
+
 def evaporation_efficiency(
     liquid_fraction,
     ice_fraction,
@@ -145,6 +175,9 @@ def evaporation_efficiency(
     clamped to ``[1e-3, 1]`` with ``1 - ice_fraction`` floored at ``1e-6``,
     and the exfiltration ratio ``E_usmax / E_usP`` is taken as ``0`` where
     ``|potential_evaporation| <= 1e-12``.
+
+    Known flaw: ``K_HD`` lacks the square root of BEST Eq. 8.9, so its units are not those of a flux and the
+    exfiltration is too small, 20 times in clay at a step of 10 minutes.
     """
     Li = Lv + Lf
     B = retention_exponent

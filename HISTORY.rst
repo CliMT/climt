@@ -5,6 +5,13 @@ History
 Unreleased
 ----------
 
+* **Changed** — ``SecondBEST``'s soil has a water budget: rain wets it and evaporation dries it. Before, its water
+  changed by freezing and melting only, so no dry spell could dry the soil. ``SecondBEST()`` now reads
+  ``convective_precipitation_rate`` and ``stratiform_precipitation_rate`` and reports ``runoff_rate`` and the new
+  quantity ``subsurface_runoff_rate``, what leaves the bottom (``drains=False`` closes it). Liquid diffuses
+  and drains between the layers. Water, liquid and ice, closes to round-off in every column and step, and the
+  soil loses exactly the evaporation that the air receives. A bone-dry soil no longer evaporates.
+  ``SecondBEST(soil_water="fixed")`` is the scheme as it was, bit for bit.
 * **Added** — ``BulkMicrophysics``, a ``Stepper`` that carries cloud water and rain in a column and lets
   the rain fall and evaporate, for the condensible of the loaded planet. Heat (c_pd T + L_v q) and water
   close to round-off, with NumPy and JAX. A layer is all cloud or none, and there is no ice. It is not a

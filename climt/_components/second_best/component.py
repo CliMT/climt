@@ -20,7 +20,13 @@ from ..._core.surface_fluxes import (
 from ..bare_soil_albedo import BareSoilAlbedo
 from ..soil_properties import SoilProperties, _to_str_array
 from ..surface_layer_diagnostics import SurfaceLayerDrag
-from .kernels import _best_subsurface_step, evaporation_efficiency
+from .kernels import (
+    _best_subsurface_step,
+    evaporation_efficiency,
+    limited_evaporation_efficiency,
+    soil_water_step,
+    take_evaporation,
+)
 
 _KNOWN_SOIL_TYPE = "clay"   # stands in for the soil_type of cells SecondBEST does not own
 AIR_RESPONSE = "air_response_resistance_to_surface_flux"
@@ -62,6 +68,13 @@ _OWN_DIAGNOSTIC_PROPERTIES = {
     "surface_evaporation_efficiency": {"dims": ["*"], "units": "dimensionless"},
 }
 
+SOIL_WATER = ("prognostic", "fixed")
+RAIN = ("convective_precipitation_rate", "stratiform_precipitation_rate")
+_WATER_DIAGNOSTIC_PROPERTIES = {
+    "runoff_rate": {"dims": ["*"], "units": "m s^-1"},
+    "subsurface_runoff_rate": {"dims": ["*"], "units": "m s^-1"},
+}
+
 
 class SecondBEST(Stepper):
     """Intermediate-complexity BEST bare-soil land surface model.
@@ -92,6 +105,30 @@ class SecondBEST(Stepper):
     Inside ``CoupledSurface`` the wrapper keeps the state's ``surface_evaporation_efficiency``
     (1.0 by default) on cells SecondBEST does not own.
 
+    ``soil_water="prognostic"`` (the default) gives the soil a water budget. Rain
+    (``convective_precipitation_rate`` and ``stratiform_precipitation_rate``) enters it, evaporation
+    leaves its top layer, and liquid moves between the layers by diffusion and drainage
+    (``kernels.soil_water_step``, after the heat step). In every column and step the water of the soil,
+    liquid and ice, changes by rain less ``evaporation_rate``, ``runoff_rate`` (what does not enter or
+    fit) and ``subsurface_runoff_rate`` (what leaves the bottom), to round-off. ``drains=False`` closes
+    the bottom. The evaporation taken from the soil is the one reported with the latent heat flux, after
+    the implicit correction. beta is limited so that the potential evaporation finds its water in
+    the top layer (its liquid above 1 % of the pores, its ice, and the step's rain); if the
+    correction asks for more than there is, the flux is cut and the heat stays in the soil. Liquid
+    evaporates before ice. Ice that evaporates melts first, and the top layer pays its heat of fusion.
+
+    ``soil_water="fixed"`` is SecondBEST without that budget: no rain enters, evaporation takes nothing,
+    and soil water changes by freezing and melting only. Compare the two to switch off the feedback from
+    a drying soil.
+
+    What the water budget leaves out: all precipitation counts as liquid, as in ``BucketHydrology``, so
+    snow brings no cold into the soil (climt issue 289). Water carries no heat when it enters, moves
+    or leaves, and the heat capacity and conductivity of the soil do not depend on its water.
+
+    The first level is the skin of the soil: surface temperature and evaporation are those of the whole
+    top layer. The default soil grid has 4 levels over 2 m, a top layer of 0.67 m, too thick for
+    a daily cycle; ``n_soil_interface_levels=20`` gives 0.1 m.
+
     ``minimum_wind_speed`` floors the wind in SecondBEST's own flux and
     evaporation calculation, and in the default ``SurfaceLayerDrag``. It does
     not reach a ``SurfaceLayerDrag`` you pass in ``diagnostics=``: give that
@@ -110,8 +147,13 @@ class SecondBEST(Stepper):
     }
 
     def __init__(self, diagnostics=None, minimum_wind_speed=1.0,
-                 implicit_surface_flux=True, air_response=False, **kwargs):
+                 implicit_surface_flux=True, air_response=False,
+                 soil_water="prognostic", drains=True, **kwargs):
         require_liquid_condensible("SecondBEST")
+        if soil_water not in SOIL_WATER:
+            raise ValueError(f"SecondBEST: soil_water must be one of {SOIL_WATER}, got {soil_water!r}")
+        self._water_moves = soil_water == "prognostic"
+        self._drains = bool(drains)
         self._saturation_params = saturation_params()
         self._min_wind = float(minimum_wind_speed)
         # Couple the top soil node to the turbulent fluxes implicitly (linearised about
@@ -133,9 +175,13 @@ class SecondBEST(Stepper):
             ]
         else:
             self._diagnostics = list(diagnostics)
+        own_inputs, own_diagnostics = _OWN_INPUT_PROPERTIES, _OWN_DIAGNOSTIC_PROPERTIES
+        if self._water_moves:
+            own_inputs = {**own_inputs, **{name: {"dims": ["*"], "units": "m s^-1"} for name in RAIN}}
+            own_diagnostics = {**own_diagnostics, **_WATER_DIAGNOSTIC_PROPERTIES}
         merged_inputs, exposed_diags = merge_diagnostic_properties(
-            _OWN_INPUT_PROPERTIES, self._diagnostics,
-            parent_outputs={**_OWN_DIAGNOSTIC_PROPERTIES, **self.output_properties},
+            own_inputs, self._diagnostics,
+            parent_outputs={**own_diagnostics, **self.output_properties},
             list_supplied=LIST_SUPPLIED_QUANTITIES,
             parent_name="SecondBEST",
         )
@@ -148,7 +194,7 @@ class SecondBEST(Stepper):
         self._exposed_diagnostics = exposed_diags
         self.diagnostic_properties = {
             **exposed_diags,
-            **_OWN_DIAGNOSTIC_PROPERTIES,
+            **own_diagnostics,
         }
         # Constants are read once, here, and passed to the kernels.
         self._g = float(get_constant("gravitational_acceleration", "m/s^2"))
@@ -183,6 +229,15 @@ class SecondBEST(Stepper):
             name: np.asarray(value)
             for name, value in run_diagnostics(self._diagnostics, list_state).items()
         }
+
+    def _rain(self, state, land_mask):
+        """All precipitation on the land cells, m/s."""
+        return sum(np.asarray(state[name], dtype=np.float64)[land_mask] for name in RAIN)
+
+    @staticmethod
+    def _layer_thickness(state, land_mask):
+        z = np.asarray(state["height_on_soil_interface_levels"], dtype=np.float64)[:, land_mask]
+        return np.abs(z[1] - z[0]) if z.shape[0] > 1 else 0.5
 
     def _evaporation_stage(self, state, land_mask, list_out, dt):
         """Steps 3 and 4 up to beta, on the land cells: the one place beta is computed.
@@ -239,6 +294,10 @@ class SecondBEST(Stepper):
             W_Lu, W_Fu, potential_evap, porosity, retention_exp,
             K_H0, psi_0, dt, rho_w, Lv, Lf,
         )
+        if self._water_moves:
+            beta = limited_evaporation_efficiency(
+                beta, potential_evap, soil_Xw, soil_Xi, self._rain(state, land_mask), porosity,
+                self._layer_thickness(state, land_mask), dt, rho_w)
         return dict(wind=wind, rho=rho, T_air=T_air, q_air=q_air, T_surf=T_surf, q_sat=q_sat,
                     dq_sat=dq_sat, C_Dh=C_Dh, beta=beta)
 
@@ -315,14 +374,9 @@ class SecondBEST(Stepper):
             - shf
             - lhf
         )
-        z = np.asarray(state["height_on_soil_interface_levels"], dtype=np.float64)[:, land_mask]
-        dz = np.abs(z[1] - z[0]) if z.shape[0] > 1 else 0.5
+        dz = self._layer_thickness(state, land_mask)
         soil_T, soil_Xw, soil_Xi, applied = _best_subsurface_step(
             soil_T, soil_Xw, soil_Xi, net, dt, dz, kappa, cv, Tf, Lf, rho_w, d_total, T_surf)
-        outputs["soil_temperature"][:, land_mask] = soil_T
-        outputs["soil_liquid_water_content"][:, land_mask] = soil_Xw
-        outputs["soil_ice_content"][:, land_mask] = soil_Xi
-        outputs["surface_temperature"][land_mask] = soil_T[-1]
 
         # 6. Implicit flux correction matching the flux the subsurface applied.
         if self._implicit:
@@ -332,6 +386,29 @@ class SecondBEST(Stepper):
             shf = shf + d_sensible * change
             lhf = lhf + d_latent * change
             evap = np.where(pos, lhf / (Lv * rho_w), evap)
+
+        # 7. The soil's water, with the evaporation the air receives.
+        if self._water_moves:
+            rain = self._rain(state, land_mask)
+            asked = lhf / (Lv * rho_w)
+            soil_T, soil_Xw, soil_Xi, evap = take_evaporation(
+                soil_T, soil_Xw, soil_Xi, rain, asked, dz, dt, cv, Lv, Lf, rho_w)
+            lhf = np.where(evap < asked, Lv * rho_w * evap, lhf)
+
+            def soil(name):
+                return self._land_field(state, list_out, land_mask, name)
+
+            soil_Xw, runoff, drainage = soil_water_step(
+                soil_Xw, soil_Xi, dz, dt, rain, evap, soil("soil_porosity"),
+                soil("soil_water_retention_exponent"), soil("soil_hydraulic_conductivity_at_saturation"),
+                soil("soil_suction_at_saturation") / (rho_w * self._g), drains=self._drains)
+            diagnostics["runoff_rate"][land_mask] = runoff
+            diagnostics["subsurface_runoff_rate"][land_mask] = drainage
+
+        outputs["soil_temperature"][:, land_mask] = soil_T
+        outputs["soil_liquid_water_content"][:, land_mask] = soil_Xw
+        outputs["soil_ice_content"][:, land_mask] = soil_Xi
+        outputs["surface_temperature"][land_mask] = soil_T[-1]
 
         diagnostics["surface_upward_sensible_heat_flux"][land_mask] = shf
         diagnostics["surface_upward_latent_heat_flux"][land_mask] = lhf

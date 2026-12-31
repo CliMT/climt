@@ -1,11 +1,16 @@
 """The water of SecondBEST's soil: the step of the kernel, then the component that uses it."""
+from datetime import timedelta
 import functools
 
 import numpy as np
 import pytest
+import sympl
 
-from climt._components.second_best.kernels import soil_water_step
+import climt
+from climt import SecondBEST
+from climt._components.second_best.kernels import soil_water_step, take_evaporation
 from climt._components.soil_properties import SOIL_TYPES
+from climt._core.unyt_backend import UnytBackend
 
 SOILS = ("clay", "sand")
 GRIDS = {1: 0.5, 4: 2.0 / 3.0, 20: 0.1}      # layers: their thickness, m
@@ -267,3 +272,270 @@ def test_jax_equals_numpy():
             for a, b, size in zip(actual, expected, (1.0, 1e-6, 1e-6)):
                 assert isinstance(a, jax.Array)
                 np.testing.assert_allclose(np.asarray(a), b, rtol=1e-12, atol=1e-13 * size)
+
+
+# --- the component --------------------------------------------------------------------------------
+
+LATENT, SENSIBLE = "surface_upward_latent_heat_flux", "surface_upward_sensible_heat_flux"
+LIQUID, ICE = "soil_liquid_water_content", "soil_ice_content"
+CONVECTIVE, STRATIFORM = "convective_precipitation_rate", "stratiform_precipitation_rate"
+
+
+@pytest.fixture(autouse=True)
+def dataarray_backend():
+    previous = sympl.get_backend()
+    sympl.set_backend(sympl.DataArrayBackend())
+    yield
+    sympl.set_backend(previous)
+
+
+def constant(name, units):
+    return float(sympl.get_constant(name, units))
+
+
+def raw_state(soil="clay", n=20, thickness=0.1, ncol=1, **fields):
+    """A raw state of ``ncol`` land columns in warm, dry, windy air."""
+    state = {
+        "air_temperature": np.full((2, ncol), 295.0), "specific_humidity": np.full((2, ncol), 5e-3),
+        "northward_wind": np.zeros((2, ncol)), "eastward_wind": np.full((2, ncol), 6.0),
+        "air_pressure": np.full((2, ncol), 9.9e4), "surface_air_pressure": np.full(ncol, 1e5),
+        "area_type": np.full(ncol, "land"), "soil_type": np.full(ncol, soil),
+        "surface_temperature": np.full(ncol, 295.0), "soil_temperature": np.full((n, ncol), 295.0),
+        LIQUID: np.full((n, ncol), 0.2), ICE: np.zeros((n, ncol)), "surface_snow_thickness": np.zeros(ncol),
+        "height_on_soil_interface_levels": thickness * np.arange(n)[:, None] + np.zeros((n, ncol)),
+        "heat_capacity_of_soil": np.full(ncol, 2000.0), CONVECTIVE: np.zeros(ncol), STRATIFORM: np.zeros(ncol),
+    }
+    for name, value in (("downwelling_shortwave", 250.0), ("upwelling_shortwave", 50.0),
+                        ("downwelling_longwave", 350.0), ("upwelling_longwave", 430.0)):
+        state[name + "_flux_in_air"] = np.full((ncol, 3), value)
+    for name, value in fields.items():
+        state[name][...] = value
+    return state
+
+
+def hard_states(seed, n=5, ncol=60):
+    """Dry, wet, full, partly and wholly frozen columns of clay and sand, with and without rain, in all weathers."""
+    rng = np.random.default_rng(seed)
+    state = raw_state(n=n, ncol=ncol)
+    state["soil_type"] = np.where(np.arange(ncol) % 2, "sand", "clay")
+    porosity = np.where(np.arange(ncol) % 2, 0.33, 0.6)
+    share = rng.uniform(0, 1, (n, ncol)) * (np.arange(ncol) % 3 == 0)
+    share[:, :4] = 1.0
+    state[ICE] = share * porosity
+    state[LIQUID] = rng.uniform(0, 1, (n, ncol)) * (porosity - state[ICE])
+    state[LIQUID][:, 10:14] = 0.0
+    state[LIQUID][-1, 14:18] = 1e-4
+    state[LIQUID][:, 18:22] = (porosity - state[ICE])[:, 18:22]
+    state["soil_temperature"] = np.where(share > 0, rng.uniform(263, 275, (n, ncol)), rng.uniform(272, 315, (n, ncol)))
+    state["surface_temperature"] = state["soil_temperature"][-1].copy()
+    state["specific_humidity"][:] = rng.uniform(0, 0.02, ncol)
+    state["eastward_wind"][:] = rng.uniform(-20, 20, ncol)
+    state[CONVECTIVE] = rng.uniform(0, 1e-5, ncol) * (np.arange(ncol) % 4 == 0)
+    state[STRATIFORM] = rng.uniform(0, 1e-6, ncol) * (np.arange(ncol) % 4 < 2)
+    for name in ("downwelling_shortwave_flux_in_air", "upwelling_longwave_flux_in_air"):
+        state[name] = rng.uniform(100, 700, ncol)[:, None] + np.zeros((ncol, 3))
+    return state
+
+
+def seconds(dt):
+    return timedelta(seconds=dt)
+
+
+def advance(component, state, dt):
+    """Steps a raw state in place; returns the diagnostics and the state before."""
+    before = dict(state)
+    diagnostics, new = component.array_call(state, seconds(dt))
+    state.update(new)
+    return diagnostics, before
+
+
+OPTIONS = [{}, {"drains": False}, {"implicit_surface_flux": False}]
+
+
+@pytest.mark.parametrize("descriptor", ["column", "3d"])
+def test_fixed_is_todays_second_best(descriptor):
+    """The committed outputs of SecondBEST before it had a water budget."""
+    from tests.test_components import TestSecondBESTFixedWater, call_with_timestep_if_needed
+
+    sympl.set_backend(UnytBackend())
+    case = TestSecondBESTFixedWater()
+    component = case.get_component_instance()
+    make = case.get_1d_input_state if descriptor == "column" else case.get_3d_input_state
+    for now, then in zip(call_with_timestep_if_needed(component, make(component)), case.get_cached_output(descriptor)):
+        assert set(now) == set(then)
+        for name in set(now) - {"time"}:
+            np.testing.assert_allclose(now[name].values, then[name].values, rtol=1e-12, err_msg=name)
+
+
+def test_fixed_has_todays_properties():
+    fixed, moving = SecondBEST(soil_water="fixed"), SecondBEST()
+    assert set(moving.input_properties) - set(fixed.input_properties) == {CONVECTIVE, STRATIFORM}
+    assert (set(moving.diagnostic_properties) - set(fixed.diagnostic_properties)
+            == {"runoff_rate", "subsurface_runoff_rate"})
+    assert fixed.output_properties == moving.output_properties
+
+
+@pytest.mark.parametrize("options", OPTIONS)
+@pytest.mark.parametrize("dt", STEPS)
+def test_component_closes_water(options, dt):
+    component = SecondBEST(**options)
+    for seed in range(3):
+        state = hard_states(seed)
+        porosity = np.where(state["soil_type"] == "clay", 0.6, 0.33)
+        for _ in range(20):
+            diagnostics, before = advance(component, state, dt)
+            stored = (state[LIQUID] + state[ICE] - before[LIQUID] - before[ICE]).sum(axis=0) * 0.1
+            crossed = (state[CONVECTIVE] + state[STRATIFORM] - diagnostics["evaporation_rate"]
+                       - diagnostics["runoff_rate"] - diagnostics["subsurface_runoff_rate"]) * dt
+            np.testing.assert_allclose(stored, crossed, rtol=0, atol=1e-12)
+            assert state[LIQUID].min() >= 0.0 and state[ICE].min() >= 0.0
+            assert (state[LIQUID] + state[ICE] - porosity).max() <= 1e-15
+            assert diagnostics["runoff_rate"].min() >= 0.0
+            assert diagnostics["subsurface_runoff_rate"].min() >= -1e-20     # nothing comes in from below
+
+
+@pytest.mark.parametrize("options", OPTIONS)
+@pytest.mark.parametrize("dt", STEPS)
+def test_component_closes_heat(options, dt):
+    """The heat of the soil and its ice changes by the net flux, whose latent part is the one reported."""
+    component = SecondBEST(**options)
+    fusion = constant("latent_heat_of_fusion", "J/kg") * constant("density_of_liquid_water", "kg/m^3")
+    state = hard_states(0)
+    for _ in range(20):
+        diagnostics, before = advance(component, state, dt)
+        gained = 0.1 * (2e6 * (state["soil_temperature"] - before["soil_temperature"])
+                        - fusion * (state[ICE] - before[ICE])).sum(axis=0) / dt
+        net = (state["downwelling_shortwave_flux_in_air"] + state["downwelling_longwave_flux_in_air"]
+               - state["upwelling_shortwave_flux_in_air"] - state["upwelling_longwave_flux_in_air"])[:, 0]
+        np.testing.assert_allclose(gained, net - diagnostics[LATENT] - diagnostics[SENSIBLE], rtol=0, atol=1e-6)
+        np.testing.assert_array_equal(state["surface_temperature"], state["soil_temperature"][-1])
+
+
+@pytest.mark.parametrize("options", OPTIONS)
+def test_soil_loses_what_the_air_gains(options):
+    component = SecondBEST(**options)
+    heat = constant("latent_heat_of_vaporization", "J/kg") * constant("density_of_liquid_water", "kg/m^3")
+    state = hard_states(1)
+    for _ in range(20):
+        diagnostics, _ = advance(component, state, 600.0)
+        np.testing.assert_allclose(diagnostics["evaporation_rate"] * heat, diagnostics[LATENT], rtol=1e-14, atol=1e-20)
+    # in a column that neither gets rain nor drains, the store itself says how much left
+    state = raw_state(**{LIQUID: 0.5})
+    diagnostics, before = advance(SecondBEST(drains=False), state, 3600.0)
+    lost = (before[LIQUID] - state[LIQUID]).sum() * 0.1
+    assert lost > 1e-5
+    np.testing.assert_allclose(lost, diagnostics[LATENT][0] / heat * 3600.0, rtol=1e-9)
+
+
+def test_evaporation_that_outruns_its_water_is_cut_and_its_heat_stays(monkeypatch):
+    """0.33 mm in a top layer of 2 mm of sand, which strong sunlight heats within the step: the efficiency is limited
+    for the skin at the start of the step, and the implicit correction then asks for more water than there is."""
+    from climt._components.second_best import component as module
+
+    asked = []
+
+    def spy(*args):
+        asked.append(args[4])
+        return take_evaporation(*args)
+
+    monkeypatch.setattr(module, "take_evaporation", spy)
+    state = raw_state("sand", n=5, thickness=0.002, **{
+        LIQUID: 0.165, "eastward_wind": 20.0, "surface_temperature": 330.0, "soil_temperature": 330.0,
+        "air_temperature": 330.0, "downwelling_shortwave_flux_in_air": 4000.0})
+    diagnostics, before = advance(SecondBEST(drains=False), state, 600.0)
+    possible = 0.165 * 0.002 / 600.0
+    assert asked[0][0] > 1.05 * possible
+    np.testing.assert_allclose(diagnostics["evaporation_rate"], possible, rtol=1e-12)
+    np.testing.assert_allclose((before[LIQUID] - state[LIQUID]).sum() * 0.002, possible * 600.0, rtol=1e-12)
+    gained = 0.002 * 2e6 * (state["soil_temperature"] - before["soil_temperature"]).sum() / 600.0
+    np.testing.assert_allclose(gained, 4000 + 350 - 50 - 430 - diagnostics[LATENT][0] - diagnostics[SENSIBLE][0],
+                               rtol=1e-9)
+
+
+def test_rain_units():
+    """86.4 mm/day of convective rain, as the registry has it, is 1e-6 m/s of stratiform rain."""
+    component = SecondBEST()
+    results = []
+    for name, value in ((CONVECTIVE, 86.4), (STRATIFORM, 1e-6)):
+        state = climt.get_default_state([component], grid_state=climt.get_grid(nx=1, ny=1, nz=5,
+                                                                              n_soil_interface_levels=20))
+        assert (state[CONVECTIVE].attrs["units"], state[STRATIFORM].attrs["units"]) == ("mm day^-1", "m s^-1")
+        state["area_type"].values[:] = "land"
+        state[name].values[:] = value
+        diagnostics, new = component(state, seconds(600))
+        stored = (new[LIQUID].values - state[LIQUID].values).sum() * (2.0 / 19.0) / 600.0
+        out = sum(float(diagnostics[k].values.item()) for k in ("evaporation_rate", "runoff_rate",
+                                                                "subsurface_runoff_rate"))
+        np.testing.assert_allclose(stored + out, 1e-6, rtol=1e-9)
+        results.append(new[LIQUID].values)
+    np.testing.assert_allclose(*results, rtol=1e-12)
+
+
+def test_a_dry_spell_dries_and_warms_the_soil():
+    runs = {}
+    for option in ("fixed", "prognostic"):
+        component, state, rows = SecondBEST(soil_water=option), raw_state(**{LIQUID: 0.5}), []
+        for _ in range(30 * 48):
+            diagnostics, _ = advance(component, state, 1800.0)
+            rows.append((diagnostics["evaporation_rate"][0] * DAY * 1e3, state["surface_temperature"][0]))
+        runs[option] = np.array(rows)
+    evaporation, temperature = runs["prognostic"].T
+    second_day, last_day = evaporation[48:96].mean(), evaporation[-48:].mean()
+    assert second_day > 4.0 and last_day < 0.3 * second_day                 # mm/day
+    assert temperature[-1] > temperature[96] + 3.0                          # K
+    assert temperature[-1] > runs["fixed"][-1, 1] + 3.0
+    assert runs["fixed"][-1, 0] > 0.9 * runs["fixed"][96, 0]                # the fixed soil does not dry
+
+
+def test_evaporating_ice_pays_its_heat_of_fusion():
+    """A frozen top layer without liquid: the ice shrinks by what evaporates, and the soil loses the heat of fusion
+    besides the heat of vaporisation that the air gets."""
+    cold = {"soil_temperature": 262.0, "surface_temperature": 262.0, "air_temperature": 262.0,
+            "specific_humidity": 1e-4, LIQUID: 0.0, ICE: 0.3}
+    state = raw_state(n=5, **cold)
+    diagnostics, before = advance(SecondBEST(), state, 600.0)
+    evaporated = diagnostics["evaporation_rate"][0] * 600.0
+    assert evaporated > 1e-6
+    np.testing.assert_allclose((before[ICE] - state[ICE])[-1, 0] * 0.1, evaporated, rtol=1e-9)
+    np.testing.assert_array_equal(state[ICE][:-1], before[ICE][:-1])
+    np.testing.assert_array_equal(state[LIQUID], 0.0)
+    # the same step without the budget takes nothing from the ice: the difference is the heat of fusion
+    unpaid = raw_state(n=5, **cold)
+    advance(SecondBEST(soil_water="fixed"), unpaid, 600.0)
+    fusion = constant("latent_heat_of_fusion", "J/kg") * constant("density_of_liquid_water", "kg/m^3")
+    np.testing.assert_allclose((unpaid["soil_temperature"] - state["soil_temperature"])[-1, 0] * 2e6 * 0.1,
+                               fusion * evaporated, rtol=1e-6)
+
+
+def test_rain_on_frozen_ground_runs_off_the_component():
+    state = raw_state(n=5, **{"soil_temperature": 250.0, "surface_temperature": 250.0, "air_temperature": 250.0,
+                              "specific_humidity": 1e-3, LIQUID: 0.0, ICE: 0.6, STRATIFORM: 1e-6})
+    diagnostics, before = advance(SecondBEST(), state, 600.0)
+    # dew on the ice, if any, runs off with the rain
+    np.testing.assert_allclose(diagnostics["runoff_rate"],
+                               1e-6 + np.maximum(-diagnostics["evaporation_rate"], 0.0), rtol=1e-9)
+
+
+def test_a_dry_soil_gives_no_water():
+    state = raw_state(**{LIQUID: 0.0})
+    diagnostics, _ = advance(SecondBEST(), state, 600.0)
+    assert diagnostics["evaporation_rate"][0] == 0.0 and diagnostics["surface_evaporation_efficiency"][0] == 0.0
+
+
+def test_cells_that_are_not_land_are_left_alone():
+    state = hard_states(2)
+    sea = np.arange(60) % 5 == 0
+    state["area_type"] = np.where(sea, "sea", "land")
+    for name in (CONVECTIVE, STRATIFORM, LIQUID, ICE, "soil_temperature"):
+        state[name][..., sea] = np.nan
+    diagnostics, before = advance(SecondBEST(), state, 600.0)
+    for name in ("runoff_rate", "subsurface_runoff_rate", "evaporation_rate"):
+        np.testing.assert_array_equal(diagnostics[name][sea], 0.0)
+    for name in (LIQUID, ICE, "soil_temperature"):
+        np.testing.assert_array_equal(state[name][..., sea], np.nan)
+        assert np.isfinite(state[name][..., ~sea]).all()
+
+
+def test_unknown_soil_water_option_is_refused():
+    with pytest.raises(ValueError, match="prognostic.*fixed.*'moving'"):
+        SecondBEST(soil_water="moving")

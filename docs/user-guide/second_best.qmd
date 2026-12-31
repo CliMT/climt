@@ -33,7 +33,7 @@ through `diagnostics=` live in the companion notebook
 `SecondBEST` owns grid cells with `area_type == "land"` only. Land ice belongs
 to [`LandIce`](sea_land_ice.qmd) / `LandIceSurface`, and all non-land cells
 pass their prognostics through unchanged. Its own diagnostics (the two heat
-fluxes and the evaporation rate) are zero there. The quantities of the
+fluxes, the evaporation rate, its efficiency and the two runoff rates) are zero there. The quantities of the
 `diagnostics` list (roughness length, albedos, drag coefficients, soil
 properties) are NaN there, so a component that reads them off land fails
 loudly instead of using zero. The list runs on the whole grid (a grid-aware member such as
@@ -187,6 +187,72 @@ linearised turbulent heat fluxes when `implicit_surface_flux=True`, reporting
 the applied fluxes back so atmosphere and soil agree) followed by explicit
 Euler freeze/melt. The bottom boundary is Neumann.
 
+## Soil water
+
+Rain wets the soil and evaporation dries it (`soil_water="prognostic"`, the default).
+In every column and step the liquid and ice of the soil change by
+
+$$
+\Delta \sum_k (X_{w,k} + X_{i,k})\,\Delta z = (P - E - R_s - R_b)\,\Delta t
+$$
+
+to round-off, with $P$ the sum of `convective_precipitation_rate` and
+`stratiform_precipitation_rate`, $E$ the reported `evaporation_rate`, $R_s$
+`runoff_rate` and $R_b$ `subsurface_runoff_rate`. $E$ is the evaporation after the
+implicit correction, so $\rho_w L_v E$ is exactly the latent heat flux the air receives.
+
+The water moves after the heat step, in
+`climt._components.second_best.kernels.soil_water_step`. With the wetness of the free pores
+$W = X_w / (X_v - X_i)$, the retention exponent $B$, and the conductivity $K_0$ and the
+suction head $\psi_0$ (positive here) at saturation:
+
+1. Rain enters at no more than $K_0\,[1 + B\psi_0 / (\Delta z/2)\,(1 - W_\text{top})]$,
+   beside what evaporates in the step. The rest is `runoff_rate`.
+2. The top layer gains what entered and loses the evaporation.
+3. Liquid diffuses with $D = B K_0 \psi_0 / X_v\; W^{B+2}$ (`climt_fv.column_diffusion`). Ice in
+   the pores slows this down, and a layer full of ice takes nothing.
+4. It drains at $K = K_0\,(X_w / X_v)^{2B+3}$ (`climt_fv.settle_column`). A frozen soil conducts
+   like a drier one. What leaves the bottom is `subsurface_runoff_rate`; `drains=False` closes the bottom.
+5. What does not fit in the pores moves up, and from the top layer it runs off.
+
+$\beta_u$ is limited so that the potential evaporation finds its water in the top layer: its
+liquid above 1 % of the pores, its ice, and the rain of the step. If the implicit correction then
+asks for more than there is, the flux is cut and the heat stays in the soil. Liquid evaporates
+first. Ice that evaporates melts first, and the top layer pays its heat of fusion.
+
+`soil_water="fixed"` is `SecondBEST` as it was before: no rain enters, evaporation takes nothing from
+the soil, and its water changes by freezing and melting only. Run both to see what the drying of the soil does
+to a dry spell. A column of clay that starts at 0.5 m³ m⁻³, under a constant 120 W m⁻² of net radiation and 6 m s⁻¹
+of wind, evaporates 4.8 mm/day at first and 0.9 mm/day after 30 days, when its surface is
+5 K warmer than with `"fixed"`.
+
+::: {.callout-note}
+## What this leaves out
+
+- All precipitation counts as liquid, as in `BucketHydrology`. The heat of falling snow is
+  [climt issue 289](https://github.com/CliMT/climt/issues/289).
+- Water carries no heat when it enters, moves or leaves, and the heat capacity and the conductivity
+  for heat of the soil do not depend on its water.
+- The rain that enters is limited by the wetness at the start of the step. In clay with layers of 0.1 m under
+  showers of 18 mm/h, 6 % less runs off with a step of an hour than with half an hour, and the water left after a
+  month differs by 2.4 %; from 10 to 5 minutes it is 0.9 %. Sand and thicker layers depend less on it.
+- A column of thin sand layers full of water drains too slowly in its first hours, by half in the first hour with
+  layers of 0.1 m and a step of an hour, because `settle_column` takes a fixed number of iterations. The water
+  still closes, and the difference is gone within a day. Clay is not affected.
+:::
+
+::: {.callout-warning}
+## The soil gives water to the air more slowly than in BEST
+The efficiency $\beta_u$ has the exfiltration rate
+$E_\text{max} = K_{HD}\,\Theta^{0.5B+2} - K_{H0}\,\Theta^{2B+3}$. BEST (Eq. 8.9) has
+$K_{HD} = \left(-4 K_{H0} B \psi_0 \rho_w X_v (1 - W_F) / (\pi \Delta t)\right)^{1/2}$; the code lacks the
+square root, so $E_\text{max}$ is too small by a factor of 20 at a step of 10 minutes and 50 at an hour in clay. It
+matters where the soil limits evaporation, in clay below about 0.45 m³ m⁻³. The dry spell above, started at
+0.3 m³ m⁻³, loses 10 mm in 30 days instead of 18 mm (10-minute steps). With a step of an hour the second term
+wins in sand above 0.24 m³ m⁻³ and in clay above 0.57, so that these do not evaporate at all until they have
+drained; at 10 minutes only sand above 0.31 does so.
+:::
+
 ::: {.callout-note}
 ## Screen-level (2 m / 10 m) diagnostics
 `SecondBEST` no longer emits `air_temperature_at_2m`,
@@ -211,11 +277,17 @@ This adds `height_on_soil_interface_levels` to the grid, and the soil-profile
 quantities (`soil_temperature`, `soil_liquid_water_content`, `soil_ice_content`)
 are defined on `soil_interface_levels`.
 
+The levels are the layers of the soil, the surface last, each as thick as the distance between two levels
+(0.5 m if there is only one). The surface temperature is that of the whole top layer. The default 4
+levels over 2 m give a top layer 0.67 m thick, too thick for a daily cycle and for rain to matter soon;
+`n_soil_interface_levels=20` gives about 0.1 m.
+
 ## Constructor
 
 ```python
 climt.SecondBEST(diagnostics=None, minimum_wind_speed=1.0,
-                 implicit_surface_flux=True, air_response=False, **kwargs)
+                 implicit_surface_flux=True, air_response=False,
+                 soil_water="prognostic", drains=True, **kwargs)
 ```
 
 | Argument | Default | Description |
@@ -224,9 +296,11 @@ climt.SecondBEST(diagnostics=None, minimum_wind_speed=1.0,
 | `minimum_wind_speed` | `1.0` | Floor on the lowest-level wind speed (m s⁻¹) used by `SecondBEST`'s bulk fluxes and the default `SurfaceLayerDrag`. |
 | `implicit_surface_flux` | `True` | Linearise the turbulent surface heat fluxes about the old surface temperature and couple them implicitly to the top soil node, correcting the reported fluxes to match the flux the subsurface applied. |
 | `air_response` | `False` | Read `air_response_resistance_to_surface_flux` $R$ and the increments `air_temperature_response_to_surface_flux` and `specific_humidity_response_to_surface_flux` from the state (a boundary layer built with `surface_fluxes="external"`, `report_air_response=True`) and use $R$ as a resistance in series in the fluxes and their derivatives, so the skin is implicit in the air's response too: $H = c_p g (T_s - T_1^{*})/(1+gR)$, $E = \beta g (q_\mathrm{sat} - q_1^{*})/(1+\beta g R)$, with $T_1^{*}$, $q_1^{*}$ the lowest layer's values less the increments. Needs `implicit_surface_flux=True`; otherwise `ValueError`. $\beta$ is computed from the potential evaporation against the state's $q_1$, without $R$, as with $R = 0$: where the soil limits evaporation, $\beta = E_\mathrm{max}/\mathrm{PE}$, and a potential evaporation against $q_1^{*}$ would lower $\beta$ and move the fixed point to $E_\mathrm{max}/(1 + \beta g R)$. See [Implicit surface-atmosphere coupling](surface_coupling.qmd). |
+| `soil_water` | `"prognostic"` | `"prognostic"`: rain, evaporation, diffusion and drainage move the soil's water ([Soil water](#soil-water)). `"fixed"`: only freezing and melting change it, and the two precipitation rates and runoff rates are not read or reported. |
+| `drains` | `True` | Whether water leaves the lowest layer. `False` keeps it there. |
 
-`SecondBEST` computes its own fluxes and owns $\beta$. A bone-dry soil still evaporates
-about 10⁻²² kg kg⁻¹, because of the wetness clamp at 10⁻³.
+`SecondBEST` computes its own fluxes and owns $\beta$. A bone-dry soil does not evaporate. With
+`soil_water="fixed"` it still gives the air about 10⁻²² kg kg⁻¹, because of the wetness clamp at 10⁻³.
 
 Removed keywords: `soil_type`, `num_soil_layers`, `soil_properties`, `albedo`,
 `surface_layer`, `fluxes`, and `subsurface` (along with the
@@ -247,6 +321,7 @@ per grid cell instead, and override processes through `diagnostics=`.
 | `height_on_soil_interface_levels` | `[soil_interface_levels, *]` | `m` |
 | `surface_snow_thickness` | `[*]` | `m` |
 | `heat_capacity_of_soil` | `[*]` | `J kg^-1 degK^-1` |
+| `convective_precipitation_rate`, `stratiform_precipitation_rate` (with `soil_water="prognostic"`) | `[*]` | `m s^-1` |
 
 When components are omitted from `diagnostics` (for example `diagnostics=[]`),
 their outputs (`surface_drag_coefficient_for_heat_in_air`,
@@ -269,6 +344,8 @@ their outputs (`surface_drag_coefficient_for_heat_in_air`,
 |----------|------|-------|
 | `surface_upward_sensible_heat_flux`, `surface_upward_latent_heat_flux` | `[*]` | `W m^-2` |
 | `evaporation_rate` | `[*]` | `m s^-1` |
+| `surface_evaporation_efficiency` | `[*]` | `dimensionless` |
+| `runoff_rate`, `subsurface_runoff_rate` (with `soil_water="prognostic"`) | `[*]` | `m s^-1` |
 | `soil_porosity`, `albedo_of_wet_soil`, `soil_water_retention_exponent` | `[*]` | `dimensionless` |
 | `soil_hydraulic_conductivity_at_saturation` | `[*]` | `m s^-1` |
 | `soil_suction_at_saturation` | `[*]` | `Pa` |

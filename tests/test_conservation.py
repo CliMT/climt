@@ -471,6 +471,31 @@ class TestSecondBESTEnergy(SurfaceEnergyConservation):
         return cv * dz * T.sum(axis=0)
 
 
+class TestSecondBESTWater(ConservationTestBase):
+    def get_component_instance(self):
+        return climt.SecondBEST()
+
+    def modify_state(self, state):
+        state["area_type"].values[:] = "land"
+        state["stratiform_precipitation_rate"].values[:] = 2e-6
+        state["convective_precipitation_rate"].values[:] = 100.0       # mm/day
+        state["soil_ice_content"].values[:] = 0.1
+        state["soil_temperature"].values[:] = 273.0
+        return state
+
+    def get_quantity_amount(self, state):
+        z = state["height_on_soil_interface_levels"].to_units("m").values
+        return abs(z[1] - z[0]) * sum(
+            state[name].to_units("m^3/m^3").values.sum(axis=0)
+            for name in ("soil_liquid_water_content", "soil_ice_content"))
+
+    def get_quantity_forcing(self, state):
+        def rate(name):
+            return state[name].to_units("m s^-1").values
+        return (rate("convective_precipitation_rate") + rate("stratiform_precipitation_rate")
+                - rate("evaporation_rate") - rate("runoff_rate") - rate("subsurface_runoff_rate"))
+
+
 class IceEnergyConservationBase(ConservationTestBase):
     """Bare ice below freezing, whose heat changes by what crosses its top and its base."""
 

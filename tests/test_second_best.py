@@ -118,6 +118,8 @@ def test_second_best_empty_list_reads_state():
         "surface_upward_latent_heat_flux",
         "evaporation_rate",
         "surface_evaporation_efficiency",
+        "runoff_rate",
+        "subsurface_runoff_rate",
     }
     cp = get_constant("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK")
     t1 = float(state["air_temperature"].to_units("degK").values[0, 0, 0])
@@ -158,7 +160,8 @@ def test_second_best_passes_through_non_land_columns_unchanged():
     assert np.isclose(new["surface_temperature"].values[0, 2], 260.0)
     assert np.allclose(new["soil_temperature"].values[:, 0, 2], 255.0)
     own = ("surface_upward_sensible_heat_flux", "surface_upward_latent_heat_flux",
-           "evaporation_rate", "surface_evaporation_efficiency")
+           "evaporation_rate", "surface_evaporation_efficiency", "runoff_rate",
+           "subsurface_runoff_rate")
     for name, arr in diag.items():
         for col in (1, 2):
             if name in own:
@@ -208,7 +211,8 @@ def test_second_best_nan_off_land():
         vals = arr.values
         if name in ("surface_upward_sensible_heat_flux",
                     "surface_upward_latent_heat_flux", "evaporation_rate",
-                    "surface_evaporation_efficiency"):
+                    "surface_evaporation_efficiency", "runoff_rate",
+                    "subsurface_runoff_rate"):
             assert np.all(np.isfinite(vals)), name
             assert np.all(vals[0, 1:] == 0.0), name
         else:
@@ -725,7 +729,8 @@ def test_second_best_list_outputs_are_nan_off_land():
         name for name in comp.diagnostic_properties
         if name not in ("surface_upward_sensible_heat_flux",
                         "surface_upward_latent_heat_flux", "evaporation_rate",
-                        "surface_evaporation_efficiency")
+                        "surface_evaporation_efficiency", "runoff_rate",
+                        "subsurface_runoff_rate")
     ]
     assert "surface_roughness_length" in land_only
     for name in land_only:
