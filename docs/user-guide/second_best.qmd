@@ -272,8 +272,10 @@ rate on any ground, dry, full or frozen, with both values of `soil_water`.
   $\beta_u$, and again with $\beta_u = 1$ where that ends with dew. The latent flux as a function of the surface temperature is
   continuous and rising, so just one of the two solves fits its own sign. Otherwise a dry soil that the sun
   warms past the saturation of the air within a step would evaporate like a lake.
-- $\beta_u$ jumps there, from the limit to 1, but the flux is 0 on both sides. In a step that begins with dew and ends
-  without, unfrozen soil exchanges no water.
+- $\beta_u$ jumps there, from the limit to 1, but the flux is 0 on both sides. The limit itself comes from the potential
+  evaporation at the start of the step. So in a step that begins with dew and ends without, unfrozen soil, even wet
+  soil, exchanges no water. With steps of an hour this can withhold about 0.15 mm on a sunny humid morning; with
+  10 minutes it is small.
 - Dew enters the top layer as liquid and brings the heat of vaporisation. In frozen soil it freezes in the next step and
   gives its heat of fusion then. What finds no room in the pores runs off, as rain does.
 

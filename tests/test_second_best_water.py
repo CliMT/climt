@@ -767,6 +767,13 @@ def test_water_and_heat_close_over_a_humid_night(ground, dt, options):
     assert dew > 4e-6                               # m; the least is the frost
 
 
+def test_saturated_air_counts_as_dew():
+    """BEST Eq. 8.5 has beta = 1 also where the air is exactly saturated at the ground."""
+    from climt._components.second_best.component import dew_forms
+
+    assert dew_forms(np.array([-1e-6, 0.0, 1e-6])).tolist() == [True, True, False]
+
+
 def test_dew_on_full_ground_runs_off():
     state = humid_night(n=5, **{LIQUID: 0.6})
     diagnostics, before = advance(SecondBEST(drains=False), state, 600.0)

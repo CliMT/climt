@@ -144,8 +144,11 @@ class SecondBEST(Stepper):
     ``soil_water``. What decides is the sign of q_sat - q1 at the end of the implicit solve, that is, of the flux the air
     receives: the step is solved with the soil's limit for beta, and again with beta = 1 where that ends with dew. So
     a dry soil that warms past the saturation of the air within a step does not evaporate like a lake. beta jumps
-    there, from the limit (0 in dry soil) to 1; the flux does not, for it is 0 on both sides. In a step that begins with
-    dew and ends without, unfrozen soil exchanges no water. Dew enters the top layer as liquid with the heat of
+    there, from the limit (0 in dry soil) to 1; as a function of the end state the flux does not, for it is 0 on both
+    sides. As a function of the start state it does: the limit comes from the potential evaporation at the start, so in a
+    step that begins with dew and ends without, unfrozen soil, even wet soil, exchanges no water, and one that begins
+    a hair drier does. With steps of an hour that is about 0.15 mm on a sunny humid morning; with 10 minutes it is
+    small. Dew enters the top layer as liquid with the heat of
     vaporisation. In frozen soil it freezes in the next step and gives its heat of fusion then. What finds no
     room in the pores runs off.
 
