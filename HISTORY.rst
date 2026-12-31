@@ -21,9 +21,10 @@ Unreleased
   ``SurfaceLayerDrag`` are finite at neutral.
 * **Fixed** — ``SurfaceLayerDrag`` limits the Richardson number in stable air as BEST does (Eq. 6.6):
   0.25 over sea and 25 over land. Beyond that the momentum drag over sea grew again, to 9 times its neutral
-  value at a Richardson number of 1 and 49 times at 2; both coefficients now stay close to zero. This changes
-  calm, very stable air: over sea the drag and the values of ``SurfaceLayerDiagnostics`` at 2 m and 10 m, and
-  over land, rarely, ``SecondBEST``. Drag at smaller Richardson numbers is the same bit for bit.
+  value at a Richardson number of 1 and 49 times at 2; both coefficients now stay close to zero. Over sea
+  this is not rare: with a lowest level at 60 m the limit is reached where the air is warmer than the sea by
+  about 0.12 K times the square of the wind in m s^-1, 1.1 K at 3 m s^-1 and 2.9 K at 5 m s^-1. Air 2 K warmer than
+  the sea at 3 m s^-1 now has 0.5 instead of 2.2 m s^-1 at 10 m. Over land it changes ``SecondBEST``, rarely. Drag at smaller Richardson numbers is the same bit for bit.
 * **Fixed** — ``air_temperature_at_2m`` of ``SurfaceLayerDiagnostics`` follows the dry adiabat in a
   well-mixed layer. The profile is now that of dry static energy, T + g z / c_p, and not of temperature, which
   left out up to g (z1 - 2 m) / c_p: 0.57 K for a lowest level at 60 m. 2 m is warmer by most of that in unstable
