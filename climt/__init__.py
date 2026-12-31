@@ -91,6 +91,7 @@ from ._core import (
     register_climt_constants,
     set_constants_from_dict,
     show_versions,
+    SPPT,
 )
 
 
@@ -245,6 +246,7 @@ __all__ = (
     CompileError,
     build_column_model,
     build_gcm,
+    SPPT,
     with_parameters,
     ColumnModel,
     RunResult,
