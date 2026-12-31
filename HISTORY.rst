@@ -14,6 +14,8 @@ Unreleased
 * **Added** — the JAX GCM of ``examples/aquaplanet`` reports temperature and humidity at 2 m, and takes
   ``--sppt STD`` and ``--sppt-seed N``. Its checkpoints from before cannot be continued: they lack the new
   fields.
+* **Added** — ``ensemble_run_function(n_steps, plan)`` of ``JaxGCM`` and ``JaxColumnModel`` steps many
+  members in one call, with radiation still computed on its own steps only.
 * **Added** — ``climt.io.BoxMean(lat=(south, north), lon=(west, east))``, the area-weighted mean over a box
   in an output plan. A cell counts for the area it shares with the box; ``west > east`` crosses the date line
   or Greenwich.

@@ -327,6 +327,58 @@ calls to `f` to `rtol=1e-12`, and periodic components wrapped in
 `UpdateFrequencyWrapper` still execute only on their update steps inside
 `jax.lax.cond`.
 
+## Many members in one call
+
+`model.ensemble_run_function(n_steps, plan)`, of a `JaxGCM` or a `JaxColumnModel`,
+returns a function that steps many members of an initial-condition or SPPT ensemble
+together:
+
+```python
+f(states, params, carries) -> (states, carries, emitted)
+```
+
+Every array in `states` and `carries` has a leading member axis, except
+`carries["step_index"]`, which is one number for all. `params` are shared.
+
+```python
+from climt.io import BoxMean, Every, Mean, Output, OutputPlan
+
+plan = OutputPlan(None, [
+    Output("heat", ["air_temperature_at_2m"],
+           [BoxMean(lat=(40, 50), lon=(0, 15)), Mean(Every(days=1))])])
+day = gcm.ensemble_run_function(48, plan)      # 48 steps of 30 minutes
+
+def stack(trees):
+    return jax.tree_util.tree_map(lambda *leaves: jnp.stack(leaves), *trees)
+
+# four members from one state, with SPPT's noise from four keys (gcm has
+# SurfaceLayerDiagnostics among its diagnostic_components, for the 2 m field)
+members = [gcm.reseed(gcm.carry, seed) for seed in range(4)]
+carries = {**stack(members), "step_index": gcm.carry["step_index"]}
+states = stack([gcm.state] * 4)
+
+for _ in range(10):
+    states, carries, emitted = day(states, gcm.params, carries)
+    print(emitted["heat"]["air_temperature_at_2m"])      # (member, day) = (4, 1)
+```
+
+- **One step counter.** Radiation and the other periodic components run when
+  `step_index` says so. With one counter for all members that is a branch
+  (`lax.cond`); with a counter each, `vmap` would compute both sides on every step.
+  So a counter per member is refused. The counter may be set back to 0 between
+  calls when it is a multiple of every update interval in steps, as after whole days
+  from step 0: the results are bit for bit the same.
+- **A clock for each member.** `carries["time_seconds"]` may differ between members.
+  Each gets the sunlight and the noise of its own time.
+- **Periods count from the start of the call,** not from the calendar, since the
+  members' dates may differ. Means start empty on each call, so `n_steps` must be a whole
+  number of every output's period, and `Monthly()` is refused. `f.emit_times` gives the
+  end of each period, as time since the start of the call.
+- Each member's run is the same as alone to round-off, not bit for bit. In a turbulent
+  flow, round-off grows until the two differ in their weather.
+
+The model does not advance: its state and carry are only examples of the arrays' shapes.
+
 ## Measured compile and run times
 
 `benchmarks/jax_column_build.py` times the wrapped three-planet demo column
