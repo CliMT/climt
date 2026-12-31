@@ -13,9 +13,11 @@ def _best_drag(xp, z1, z0, wind, t_surf, t_air, over_sea, kappa, g):
     U = xp.maximum(wind, 1e-3)
     c_dn = (kappa / (xp.log(z1) - xp.log(z0))) ** 2
     zeta = xp.exp(-kappa / xp.sqrt(c_dn))
-    # Ri < 0 unstable (t_surf > t_air)
-    Ri = -(g * z1 / (t_surf * U * U)) * (t_surf - t_air)
     eps = xp.where(over_sea, 1.0, 0.01)
+    # Ri < 0 unstable (t_surf > t_air). BEST limits it in stable air (Eq. 6.6), just
+    # short of the zero of 1 - 4 eps Ri: beyond that zero the squares grow again.
+    Ri = xp.minimum(-(g * z1 / (t_surf * U * U)) * (t_surf - t_air),
+                    0.25 / (1.0004 * eps))
     unstable = Ri < 0.0
     # Only the unstable branch uses the root; 1 elsewhere keeps the JAX gradient
     # finite at neutral, where Ri = 0.
@@ -64,9 +66,8 @@ def _level_weight(xp, drop, no_flux, z0, z1, z_target):
     sign of the temperature difference. The profile has to pass through the drop
     that the drag coefficient implies, and it is this drop that the linear form
     cannot follow once psi > 0: its weight can pass 1 below the lowest level. With
-    ``SurfaceLayerDrag`` psi_h > 0 exactly where the surface is warmer than the air.
-    So is psi_m, except over sea in calm and very stable air (Ri > 0.5), where that
-    drag law puts C_Dm above its neutral value; the wind then has the second form.
+    ``SurfaceLayerDrag`` both psi are > 0 exactly where the surface is warmer than
+    the air.
     Drag from elsewhere (a constant, say) can have psi > 0 in any air, and a test on
     temperature would then make the weight jump as the difference changes sign.
 

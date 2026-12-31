@@ -16,10 +16,14 @@ Unreleased
   air at 300 K, in a wind of 3 m s^-1, now gives 300.6 K at 2 m for a roughness length of 1 cm and 302.1 K for
   10 cm, instead of 300 K, and a 10 m wind of 2.9 and 2.8 m s^-1 instead of 3. Over sea the 2 m
   temperature changes by about 0.02 K or less in winds from 5 m s^-1, and by up to 0.2 K in weak wind.
-  Columns are judged by their drag: those whose drag is at or below neutral keep their values. The wind
-  over sea also changes in calm, very stable air (Richardson number above 0.5), where ``SurfaceLayerDrag``
-  exceeds neutral drag. ``C_Dh = 0`` or ``C_Dm = 0`` no longer gives NaN, and the JAX gradients of this
-  component and of ``SurfaceLayerDrag`` are finite at neutral.
+  Columns are judged by their drag: those whose drag is at or below neutral keep their values.
+  ``C_Dh = 0`` or ``C_Dm = 0`` no longer gives NaN, and the JAX gradients of this component and of
+  ``SurfaceLayerDrag`` are finite at neutral.
+* **Fixed** — ``SurfaceLayerDrag`` limits the Richardson number in stable air as BEST does (Eq. 6.6):
+  0.25 over sea and 25 over land. Beyond that the momentum drag over sea grew again, to 9 times its neutral
+  value at a Richardson number of 1 and 49 times at 2; both coefficients now stay close to zero. This changes
+  calm, very stable air: over sea the drag and the values of ``SurfaceLayerDiagnostics`` at 2 m and 10 m, and
+  over land, rarely, ``SecondBEST``. Drag at smaller Richardson numbers is the same bit for bit.
 * **Changed** — climt-fv moves the heat of ``CodronOcean``: the component returns the mass fluxes of
   its currents and its diffusivity, and climt-fv's ``layered_transport`` and ``horizontal_diffusion``
   do the rest. Results are the same to round-off, with NumPy and JAX, which now run the same source.
