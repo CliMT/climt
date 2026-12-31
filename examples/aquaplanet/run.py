@@ -7,7 +7,7 @@ Usage::
         --days 30 --dt 30 --out debug_data/aquaplanet
 
 Each run writes one ``climt.io`` store,
-``<out>/<planet>_<mode>[_cork][_<boundary layer>][_seed<n>][_jax]/``,
+``<out>/<planet>_<mode>[_cork][_<boundary layer>][_seed<n>][_sppt<std>_n<n>][_vort<rate>_n<n>][_jax]/``,
 through one ``OutputPlan`` (:func:`make_plan`): daily global and zonal means of
 the profiles, daily global means of the surface fields and of the net downward
 radiative flux at the top of the atmosphere, and a checkpoint every
@@ -45,7 +45,7 @@ MAIN_REPO_ROOT = (
 )
 DEFAULT_OUT = str(MAIN_REPO_ROOT / "debug_data" / "aquaplanet")
 
-from climt import get_grid  # noqa: E402
+from climt import SPPT, VorticityNoise, get_grid  # noqa: E402
 from climt._core.condensibles import get_condensible_constants  # noqa: E402
 from climt.io import (  # noqa: E402
     Checkpoint,
@@ -165,24 +165,37 @@ def _make_jax_model(
     surface,
     dt: timedelta,
     seed: int = 0,
+    stochastic=None,
 ):
+    """``(initial state, built model)``. ``stochastic`` (GCM only) is ``build_gcm``'s.
+
+    The GCM's state also has the temperature and humidity at 2 m and the wind at
+    10 m. They are of the state each step starts from, with the drag that the
+    boundary layer reported in the step before.
+    """
     import jax
 
     jax.config.update("jax_enable_x64", True)
-    from climt import build_column_model, build_gcm
+    from climt import (
+        SurfaceLayerDiagnostics, build_column_model, build_gcm, get_default_state)
 
     if mode == "gcm":
         from gfs_dynamical_core.component_jax import GFSDynamicsJAX
 
         dycore = GFSDynamicsJAX(physics, number_of_damped_levels=3)
         state = make_state(p, grid, physics, surface, dycore=dycore, seed=seed)
+        near_surface = SurfaceLayerDiagnostics(diagnostics=[])
+        for name, field in get_default_state([near_surface], grid_state=grid).items():
+            state.setdefault(name, field)
         state.update(surface.prime(state, recompute=True))
         model = build_gcm(
             state,
             timestep=dt,
             tendency_components=physics,
+            diagnostic_components=[near_surface],
             surface=surface,
             dycore=dict(number_of_damped_levels=3),
+            stochastic=stochastic,
             backend="jax",
         )
     else:
@@ -448,9 +461,9 @@ def _run_numba(plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_min
 
 
 def _run_jax(plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_minutes,
-             days, report_every, seed) -> None:
+             days, report_every, seed, stochastic=None) -> None:
     """Run the built JAX model day by day with ``run_until``."""
-    _, model = _make_jax_model(mode, p, grid, physics, surface, dt, seed)
+    _, model = _make_jax_model(mode, p, grid, physics, surface, dt, seed, stochastic)
     start = model.time
     end = start + days * DAY
     # No steps: with a checkpoint in the store this restores the model from it.
@@ -486,11 +499,21 @@ def run(
     boundary_layer: str = "louis",
     maps_every: int = 0,
     seed: int = 0,
+    sppt: float = 0.0,
+    sppt_seed: int = 0,
+    vorticity_noise: float = 0.0,
+    noise_seed: int = 0,
 ) -> str:
     """Run one planet in column or GCM mode until day ``days``; return the store's path.
 
-    The store is ``<out>/<planet>_<mode>[_cork][_<boundary layer>][_seed<n>][_jax]``
+    The store is
+    ``<out>/<planet>_<mode>[_cork][_<boundary layer>][_seed<n>][_sppt<std>_n<n>][_vort<rate>_n<n>][_jax]``
     (see :func:`make_plan`); the default boundary layer and seed are not named there.
+    ``sppt`` (JAX GCM only) is the standard deviation of SPPT's random factor on the
+    physics tendencies, 0 for none, and ``sppt_seed`` the seed of its noise.
+    ``vorticity_noise`` (JAX GCM only) is the kinetic energy that a random wind without
+    divergence gives the air (``climt.VorticityNoise``), m^2 s^-3, 0 for none, and
+    ``noise_seed`` its seed. The two may be combined.
     ``seed`` (GCM only) draws other random winds for the start: runs that differ in
     nothing else show how much a difference between two runs can owe to chance.
     Every day's means are committed when the day ends, so a crash or a kill
@@ -516,6 +539,19 @@ def run(
         raise ValueError(f"maps_every must be >= 0, got {maps_every}")
     if seed and mode == "column":
         raise ValueError("a column has no random start: seed is for mode='gcm'")
+    for name, value in (("sppt", sppt), ("vorticity_noise", vorticity_noise)):
+        if value and (mode != "gcm" or backend != "jax"):
+            raise ValueError(f"{name} is for mode='gcm' with backend='jax', not mode={mode!r} "
+                             f"with backend={backend!r}")
+    noises = ()
+    if sppt:
+        noises += (SPPT(standard_deviation=sppt, seed=sppt_seed),)
+    elif sppt_seed:
+        raise ValueError("sppt_seed is the seed of SPPT's noise: it needs sppt > 0")
+    if vorticity_noise:
+        noises += (VorticityNoise(energy_input_rate=vorticity_noise, seed=noise_seed),)
+    elif noise_seed:
+        raise ValueError("noise_seed is the seed of the random wind: it needs vorticity_noise > 0")
     check_boundary_layer(PLANETS[planet], radiation, boundary_layer)
     if nx is None:
         nx = 2 * ny - 1 if backend == "jax" else 80
@@ -534,6 +570,10 @@ def run(
         suffix += f"_{boundary_layer}"
     if seed:
         suffix += f"_seed{seed}"
+    if sppt:
+        suffix += f"_sppt{sppt:g}_n{sppt_seed}"
+    if vorticity_noise:
+        suffix += f"_vort{vorticity_noise:g}_n{noise_seed}"
     backend_suffix = "_jax" if backend == "jax" else ""
     label = f"{planet}_{mode}{suffix}{backend_suffix}"
     run_dir = Path(out) / label
@@ -544,6 +584,10 @@ def run(
         backend=backend,
         boundary_layer=boundary_layer,
         seed=seed,
+        sppt=float(sppt),
+        sppt_seed=sppt_seed,
+        vorticity_noise=float(vorticity_noise),
+        noise_seed=noise_seed,
         dt_minutes=float(dt_minutes),
         stellar_irradiance=float(p.stellar_irradiance),
         surface_pressure=float(p.surface_pressure),
@@ -560,9 +604,12 @@ def run(
     _write_attributes(run_dir, attrs)
 
     plan = make_plan(run_dir, checkpoint_every, maps_every, boundary_layer)
-    drive = _run_jax if backend == "jax" else _run_numba
-    drive(plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_minutes,
-          days, report_every, seed)
+    arguments = (plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_minutes,
+                 days, report_every, seed)
+    if backend == "jax":
+        _run_jax(*arguments, stochastic=noises or None)
+    else:
+        _run_numba(*arguments)
     print(f"wrote {run_dir}", flush=True)
     return str(run_dir)
 
@@ -589,6 +636,17 @@ def main(argv: list[str] | None = None) -> str:
                         help="days in each mean on the model's grid (default 0: no maps)")
     parser.add_argument("--seed", type=int, default=0,
                         help="of the random winds a GCM starts with")
+    parser.add_argument("--sppt", type=float, default=0.0, metavar="STD",
+                        help="standard deviation of SPPT's random factor on the physics "
+                             "tendencies (default 0: off; JAX GCM only)")
+    parser.add_argument("--sppt-seed", type=int, default=0, metavar="N",
+                        help="of SPPT's noise")
+    parser.add_argument("--vorticity-noise", type=float, default=0.0, metavar="RATE",
+                        help="kinetic energy that a random wind without divergence gives the "
+                             "air, m^2 s^-3 (climt.VorticityNoise, whose default is 1e-5; "
+                             "default 0: off; JAX GCM only)")
+    parser.add_argument("--noise-seed", type=int, default=0, metavar="N",
+                        help="of the random wind")
     args = parser.parse_args(argv)
     return run(
         planet=args.planet,
@@ -606,6 +664,10 @@ def main(argv: list[str] | None = None) -> str:
         boundary_layer=args.boundary_layer,
         maps_every=args.maps_every,
         seed=args.seed,
+        sppt=args.sppt,
+        sppt_seed=args.sppt_seed,
+        vorticity_noise=args.vorticity_noise,
+        noise_seed=args.noise_seed,
     )
 
 

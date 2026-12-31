@@ -910,6 +910,21 @@ default_values = {
         "units": "Pa s^-1",
         "domain": "atmosphere",
     },
+    "tendency_of_atmosphere_mass_content_of_water_vapor_due_to_stochastic_perturbation": {
+        "value": 0.0,
+        "units": "kg m^-2 s^-1",
+        "domain": "atmosphere_horizontal",
+    },
+    "tendency_of_atmosphere_enthalpy_content_due_to_stochastic_perturbation": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "atmosphere_horizontal",
+    },
+    "tendency_of_atmosphere_kinetic_energy_content_due_to_stochastic_perturbation": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "atmosphere_horizontal",
+    },
     "cloud_ice_particle_size": {
         "value": 20.0,
         "units": "micrometer",

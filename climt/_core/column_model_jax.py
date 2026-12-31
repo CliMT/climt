@@ -701,6 +701,32 @@ class _JaxScanModel(object):
 
         return run_fn
 
+    def ensemble_run_function(self, n_steps, plan):
+        """Return ``f(states, params, carries) -> (states, carries, emitted)``, which
+        steps many members ``n_steps`` times in one call.
+
+        Every array in ``states`` and ``carries`` has a leading member axis, except
+        ``carries["step_index"]``: one number for all members, so that radiation and
+        the other periodic components still run on their own steps only. ``params``
+        are shared. Members may have different ``carries["time_seconds"]``; each gets
+        its own sunlight and noise. Each member's run is that of ``run_function`` to
+        round-off, and the model itself does not advance.
+
+        ``plan`` is an in-memory ``climt.io.OutputPlan(None, outputs)`` whose periods
+        are ``Every(...)``. They count from the start of the call and not from the
+        calendar, and means start empty on each call, so ``n_steps`` must be a whole
+        number of every output's period (``ValueError`` otherwise).
+        ``emitted[output][field]`` has the axes (member, period, ...);
+        ``f.emit_times`` gives the end of each period as time since the start of the
+        call.
+
+        ``carries["step_index"]`` may be set back to 0 between calls when it is a
+        multiple of every update interval in steps, as after whole days from step 0.
+        """
+        n_steps, _ = _validate_run_counts(n_steps, 1)
+        from climt.io._jax import ensemble_plan_run_function
+        return ensemble_plan_run_function(self, plan, n_steps)
+
     def run(self, n_steps, params=None, outputs=None, output_every=1):
         """Step ``n_steps`` times, advancing state, time, step_index and carry.
 
