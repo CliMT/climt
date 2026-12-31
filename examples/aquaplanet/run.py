@@ -7,7 +7,7 @@ Usage::
         --days 30 --dt 30 --out debug_data/aquaplanet
 
 Each run writes one ``climt.io`` store,
-``<out>/<planet>_<mode>[_cork][_<boundary layer>][_seed<n>][_sppt<std>_n<n>][_jax]/``,
+``<out>/<planet>_<mode>[_cork][_<boundary layer>][_seed<n>][_sppt<std>_n<n>][_vort<rate>_n<n>][_jax]/``,
 through one ``OutputPlan`` (:func:`make_plan`): daily global and zonal means of
 the profiles, daily global means of the surface fields and of the net downward
 radiative flux at the top of the atmosphere, and a checkpoint every
@@ -45,7 +45,7 @@ MAIN_REPO_ROOT = (
 )
 DEFAULT_OUT = str(MAIN_REPO_ROOT / "debug_data" / "aquaplanet")
 
-from climt import get_grid  # noqa: E402
+from climt import SPPT, VorticityNoise, get_grid  # noqa: E402
 from climt._core.condensibles import get_condensible_constants  # noqa: E402
 from climt.io import (  # noqa: E402
     Checkpoint,
@@ -167,7 +167,7 @@ def _make_jax_model(
     seed: int = 0,
     stochastic=None,
 ):
-    """``(initial state, built model)``. ``stochastic`` (GCM only) is a ``climt.SPPT``.
+    """``(initial state, built model)``. ``stochastic`` (GCM only) is ``build_gcm``'s.
 
     The GCM's state also has the temperature and humidity at 2 m and the wind at
     10 m. They are of the state each step starts from, with the drag that the
@@ -501,14 +501,19 @@ def run(
     seed: int = 0,
     sppt: float = 0.0,
     sppt_seed: int = 0,
+    vorticity_noise: float = 0.0,
+    noise_seed: int = 0,
 ) -> str:
     """Run one planet in column or GCM mode until day ``days``; return the store's path.
 
     The store is
-    ``<out>/<planet>_<mode>[_cork][_<boundary layer>][_seed<n>][_sppt<std>_n<n>][_jax]``
+    ``<out>/<planet>_<mode>[_cork][_<boundary layer>][_seed<n>][_sppt<std>_n<n>][_vort<rate>_n<n>][_jax]``
     (see :func:`make_plan`); the default boundary layer and seed are not named there.
     ``sppt`` (JAX GCM only) is the standard deviation of SPPT's random factor on the
     physics tendencies, 0 for none, and ``sppt_seed`` the seed of its noise.
+    ``vorticity_noise`` (JAX GCM only) is the kinetic energy that a random wind without
+    divergence gives the air (``climt.VorticityNoise``), m^2 s^-3, 0 for none, and
+    ``noise_seed`` its seed. The two may be combined.
     ``seed`` (GCM only) draws other random winds for the start: runs that differ in
     nothing else show how much a difference between two runs can owe to chance.
     Every day's means are committed when the day ends, so a crash or a kill
@@ -534,16 +539,19 @@ def run(
         raise ValueError(f"maps_every must be >= 0, got {maps_every}")
     if seed and mode == "column":
         raise ValueError("a column has no random start: seed is for mode='gcm'")
-    stochastic = None
-    if sppt:
-        if mode != "gcm" or backend != "jax":
-            raise ValueError(f"sppt is for mode='gcm' with backend='jax', not mode={mode!r} "
+    for name, value in (("sppt", sppt), ("vorticity_noise", vorticity_noise)):
+        if value and (mode != "gcm" or backend != "jax"):
+            raise ValueError(f"{name} is for mode='gcm' with backend='jax', not mode={mode!r} "
                              f"with backend={backend!r}")
-        from climt import SPPT
-
-        stochastic = SPPT(standard_deviation=sppt, seed=sppt_seed)
+    noises = ()
+    if sppt:
+        noises += (SPPT(standard_deviation=sppt, seed=sppt_seed),)
     elif sppt_seed:
         raise ValueError("sppt_seed is the seed of SPPT's noise: it needs sppt > 0")
+    if vorticity_noise:
+        noises += (VorticityNoise(energy_input_rate=vorticity_noise, seed=noise_seed),)
+    elif noise_seed:
+        raise ValueError("noise_seed is the seed of the random wind: it needs vorticity_noise > 0")
     check_boundary_layer(PLANETS[planet], radiation, boundary_layer)
     if nx is None:
         nx = 2 * ny - 1 if backend == "jax" else 80
@@ -562,8 +570,10 @@ def run(
         suffix += f"_{boundary_layer}"
     if seed:
         suffix += f"_seed{seed}"
-    if stochastic is not None:
+    if sppt:
         suffix += f"_sppt{sppt:g}_n{sppt_seed}"
+    if vorticity_noise:
+        suffix += f"_vort{vorticity_noise:g}_n{noise_seed}"
     backend_suffix = "_jax" if backend == "jax" else ""
     label = f"{planet}_{mode}{suffix}{backend_suffix}"
     run_dir = Path(out) / label
@@ -576,6 +586,8 @@ def run(
         seed=seed,
         sppt=float(sppt),
         sppt_seed=sppt_seed,
+        vorticity_noise=float(vorticity_noise),
+        noise_seed=noise_seed,
         dt_minutes=float(dt_minutes),
         stellar_irradiance=float(p.stellar_irradiance),
         surface_pressure=float(p.surface_pressure),
@@ -595,7 +607,7 @@ def run(
     arguments = (plan, run_dir, label, mode, p, grid, physics, surface, dt, dt_minutes,
                  days, report_every, seed)
     if backend == "jax":
-        _run_jax(*arguments, stochastic=stochastic)
+        _run_jax(*arguments, stochastic=noises or None)
     else:
         _run_numba(*arguments)
     print(f"wrote {run_dir}", flush=True)
@@ -629,6 +641,12 @@ def main(argv: list[str] | None = None) -> str:
                              "tendencies (default 0: off; JAX GCM only)")
     parser.add_argument("--sppt-seed", type=int, default=0, metavar="N",
                         help="of SPPT's noise")
+    parser.add_argument("--vorticity-noise", type=float, default=0.0, metavar="RATE",
+                        help="kinetic energy that a random wind without divergence gives the "
+                             "air, m^2 s^-3 (climt.VorticityNoise, whose default is 1e-5; "
+                             "default 0: off; JAX GCM only)")
+    parser.add_argument("--noise-seed", type=int, default=0, metavar="N",
+                        help="of the random wind")
     args = parser.parse_args(argv)
     return run(
         planet=args.planet,
@@ -648,6 +666,8 @@ def main(argv: list[str] | None = None) -> str:
         seed=args.seed,
         sppt=args.sppt,
         sppt_seed=args.sppt_seed,
+        vorticity_noise=args.vorticity_noise,
+        noise_seed=args.noise_seed,
     )
 
 

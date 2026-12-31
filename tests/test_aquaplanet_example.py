@@ -6,6 +6,7 @@ import sys
 
 import numpy as np
 import pytest
+import xarray as xr
 from sympl import AdamsBashforth, get_constant
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -997,3 +998,178 @@ def test_sppt_run_has_its_own_directory(tmp_path):
     assert (attrs["sppt"], attrs["sppt_seed"]) == (0.5, 3)
     means = open_run(path)[GLOBAL_MEANS]
     assert np.all(np.isfinite(means["air_temperature"].values))
+
+
+# ------------------------------------------------ random wind, and how fast clones part
+
+SMALL_GCM = ["--planet", "earth", "--mode", "gcm", "--backend", "jax", "--radiation", "cork",
+             "--ny", "16", "--nz", "10", "--days", "1", "--dt", "30"]
+
+
+@pytest.mark.jax
+def test_vorticity_noise_flag_reaches_the_model(tmp_path, monkeypatch):
+    pytest.importorskip("jax")
+    pytest.importorskip("gfs_dynamical_core.jax.pure_step")
+    import json
+    from examples.aquaplanet import run as driver
+
+    given = []
+    make = driver._make_jax_model
+
+    def spy(*args, **kwargs):
+        state, model = make(*args, **kwargs)
+        given.append((args[-1], set(model.carry["stochastic"])))
+        return state, model
+
+    monkeypatch.setattr(driver, "_make_jax_model", spy)
+    path = driver.main(SMALL_GCM + ["--out", str(tmp_path), "--sppt", "0.5", "--sppt-seed", "3",
+                                    "--vorticity-noise", "2e-5", "--noise-seed", "4"])
+    noises, carried = given[0]
+    assert noises == (climt.SPPT(standard_deviation=0.5, seed=3),
+                      climt.VorticityNoise(energy_input_rate=2e-5, seed=4))
+    assert carried == {"sppt", "vorticity_noise"}
+    assert Path(path) == tmp_path / "earth_gcm_cork_sppt0.5_n3_vort2e-05_n4_jax"
+    attrs = json.loads((Path(path) / "attributes.json").read_text())
+    assert (attrs["vorticity_noise"], attrs["noise_seed"], attrs["sppt"]) == (2e-5, 4, 0.5)
+
+
+def test_vorticity_noise_needs_the_jax_gcm(tmp_path):
+    from examples.aquaplanet.run import main
+
+    column = ["column" if word == "gcm" else word for word in SMALL_GCM]
+    with pytest.raises(ValueError, match="vorticity_noise.*gcm.*jax"):
+        main(column + ["--out", str(tmp_path), "--vorticity-noise", "1e-5"])
+    with pytest.raises(ValueError, match="energy_input_rate"):
+        main(SMALL_GCM + ["--out", str(tmp_path), "--vorticity-noise=-1e-5"])
+    with pytest.raises(ValueError, match="noise_seed"):
+        main(SMALL_GCM + ["--out", str(tmp_path), "--noise-seed", "3"])
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.fixture(scope="module")
+def parent(tmp_path_factory):
+    """The checkpoint of a day of the small GCM without noise."""
+    pytest.importorskip("jax")
+    pytest.importorskip("gfs_dynamical_core.jax.pure_step")
+    from climt.io import latest_checkpoint
+    from examples.aquaplanet.planets import deactivate
+    from examples.aquaplanet.run import main
+
+    try:
+        path = main(SMALL_GCM + ["--out", str(tmp_path_factory.mktemp("parent"))])
+    finally:
+        deactivate()
+    return latest_checkpoint(path) / "checkpoint.pkl"
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("method", ["sppt", "vorticity", "pressure"])
+def test_members_start_equal_and_part(method, parent):
+    import pickle
+    from examples.aquaplanet.clone_spread import daily_plan, start_members, start_model
+
+    model, state, carry = start_model(parent, method)
+    with open(parent, "rb") as f:
+        saved = pickle.load(f)["model"]
+    states, carries = start_members(model, state, carry, method, [0, 1, 2])
+    for name, value in saved["state"].items():
+        for i in range(3):
+            np.testing.assert_array_equal(states[name][i], value, err_msg=name)
+    assert int(carries["step_index"]) == saved["step_index"] == 48
+
+    # `pressure` changes the dynamics' surface pressure at the start, the noises nothing
+    lnps = np.asarray(carries["spec_state"].log_surface_pressure)
+    parent_lnps = np.asarray(carry["spec_state"].log_surface_pressure)
+    if method == "pressure":
+        from gfs_dynamical_core.jax.transforms import s2_inverse
+        for i in range(3):
+            added = np.asarray(s2_inverse(lnps[i] - parent_lnps, 16, "gl"))
+            assert np.max(np.abs(added.imag)) < 1e-12
+            assert np.sqrt(np.mean(added.real ** 2)) == pytest.approx(3e-3, rel=0.3)
+            np.testing.assert_array_equal(lnps[i][0], parent_lnps[0])     # the global mean
+        assert not np.allclose(lnps[0], lnps[1])
+        assert carries["stochastic"] is None
+    else:
+        for i in range(3):
+            np.testing.assert_array_equal(lnps[i], parent_lnps)
+
+    f = model.ensemble_run_function(6, daily_plan(hours=3))
+    states, carries, _ = f(states, model.params, carries)
+    temperature = np.asarray(states["air_temperature"])
+    assert np.all(np.isfinite(temperature))
+    for i, j in ((0, 1), (0, 2), (1, 2)):
+        assert np.max(np.abs(temperature[i] - temperature[j])) > 1e-4
+
+
+@pytest.mark.jax
+def test_batches_do_not_change_results(parent, tmp_path):
+    """Nor does it matter that a run stopped and was started again."""
+    from examples.aquaplanet.clone_spread import FIELDS, main, missing_members
+
+    def command(out, members, batch, *more):
+        return main(["--checkpoint", str(parent), "--method", "vorticity", "--days", "1",
+                     "--members", str(members), "--batch", str(batch), "--out", str(out), *more])
+
+    whole = command(tmp_path / "whole", 3, 3)
+    command(tmp_path / "cut", 2, 2)
+    kept = (tmp_path / "cut" / "member_001.nc").stat().st_mtime_ns
+    cut = command(tmp_path / "cut", 3, 2)
+    assert (tmp_path / "cut" / "member_001.nc").stat().st_mtime_ns == kept
+    for i in range(3):
+        with xr.open_dataset(Path(whole).parent / f"member_{i:03d}.nc") as a, \
+                xr.open_dataset(Path(cut).parent / f"member_{i:03d}.nc") as b:
+            for name in FIELDS:
+                assert a[name].dims == ("day", "lat", "lon")
+                np.testing.assert_allclose(a[name], b[name], rtol=1e-9, err_msg=name)
+    with xr.open_dataset(whole) as a, xr.open_dataset(cut) as b:
+        for name in FIELDS:
+            np.testing.assert_allclose(a[f"{name}_spread"], b[f"{name}_spread"], rtol=1e-6)
+            assert np.all(a[f"{name}_spread"].sel(time_mean="daily") > 0)
+            assert np.all(np.isnan(a[f"{name}_spread"].sel(time_mean="7-day running")))
+        height = a["geopotential_height_at_500hPa_spread"]
+        assert height.units == "m" and float(height.max()) < 100.0
+    # other settings do not go into the same directory
+    with pytest.raises(ValueError, match="amplitude"):
+        command(tmp_path / "cut", 3, 2, "--amplitude", "2e-5")
+    assert missing_members(tmp_path / "cut", 4) == [3]
+
+
+def test_height_at_500hpa_of_an_isothermal_atmosphere():
+    from examples.aquaplanet.clone_spread import _height_at_500hpa
+
+    interfaces = np.array([1.0e5, 8.0e4, 5.5e4, 3.0e4, 0.0])[:, None, None]
+    height = _height_at_500hpa(287.0, 461.5, 9.8)(
+        np, air_temperature=np.full((4, 1, 1), 280.0), specific_humidity=np.zeros((4, 1, 1)),
+        air_pressure_on_interface_levels=interfaces)
+    np.testing.assert_allclose(height, 287.0 * 280.0 / 9.8 * np.log(2.0), rtol=1e-12)
+    # vapour makes the air lighter: 1 % of it is worth 0.61 % in temperature
+    moist = _height_at_500hpa(287.0, 461.5, 9.8)(
+        np, air_temperature=np.full((4, 1, 1), 280.0),
+        specific_humidity=np.full((4, 1, 1), 0.01), air_pressure_on_interface_levels=interfaces)
+    np.testing.assert_allclose(moist / height, 1 + 0.01 * (461.5 / 287.0 - 1), rtol=1e-12)
+
+
+def test_spread_of_known_members():
+    """Members that differ by a constant have that spread everywhere; members that differ from one
+    cell to the next have it at the grid points and hardly in the boxes."""
+    from examples.aquaplanet.clone_spread import boxes, spread
+
+    lat = np.degrees(np.arcsin(np.polynomial.legendre.leggauss(40)[0]))
+    lon = 360.0 * np.arange(79) / 79
+    widths = {round((east - west) % 360.0, 6) for _, (west, east) in boxes(6.371e6)}
+    assert len(boxes(6.371e6)) == 28 and widths == {round(360.0 / 28, 6)}
+
+    offset = np.array([-1.0, 0.0, 1.0])[:, None, None, None]
+    even = np.broadcast_to(offset, (3, 8, 40, 79))
+    result = spread(even, lat, lon, 6.371e6)
+    assert result.shape == (2, 2, 8)                  # time mean, average, day
+    np.testing.assert_allclose(result[0], 1.0)
+    assert np.all(np.isnan(result[1, :, :6]))
+    np.testing.assert_allclose(result[1, :, 6:], 1.0)
+
+    noise = np.random.default_rng(0).normal(size=(3, 8, 40, 79))
+    points, in_boxes = spread(noise, lat, lon, 6.371e6)[0]
+    assert np.all(in_boxes < 0.7 * points)
+    # 7 days of independent noise average to 1 / sqrt(7) of it
+    weekly = spread(noise, lat, lon, 6.371e6)[1, 0, 6:]
+    np.testing.assert_allclose(weekly, points[6:] / np.sqrt(7), rtol=0.2)

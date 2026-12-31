@@ -90,6 +90,30 @@ start part; `--sppt-seed 1` draws other noise. Together they add `_sppt0.5_n1` t
 does not conserve water or energy: see
 [the guide](../../docs/user-guide/compiled_models_jax.qmd#random-physics-tendencies-sppt).
 
+`--vorticity-noise 1e-5` (JAX GCM only) adds a random wind tendency without divergence that gives
+the air that much kinetic energy, in m² s⁻³ (`climt.VorticityNoise`); `--noise-seed 1` draws other
+noise. Together they add `_vort1e-05_n1` to the name. It may be combined with `--sppt`: see
+[the guide](../../docs/user-guide/compiled_models_jax.qmd#random-rotational-wind-vorticitynoise).
+
+### How fast do clones part?
+
+`clone_spread.py` starts many members from one checkpoint of an Earth JAX GCM run *without* noise and
+measures how fast they part over 40–50° N:
+
+```bash
+PYTHONPATH=$GFS_PURE_STEP:$PWD conda run -n climt-dev python examples/aquaplanet/clone_spread.py \
+    --checkpoint debug_data/aquaplanet/earth_gcm_cork_jax/checkpoints/<newest>/checkpoint.pkl \
+    --members 16 --days 14 --method vorticity
+```
+
+`--method` is `sppt`, `vorticity` or `pressure`, a single perturbation of ln(surface pressure) at the
+start with no noise afterwards; `--amplitude` changes its size. Each member's daily means of the
+temperature at 2 m and of the height of 500 hPa are in `member_<i>.nc`. `spread.nc` has the standard
+deviation between the members, at the grid points and for means over boxes about 1000 km wide, of
+daily and of running 7-day means. The members run `--batch` at a time (default 4); a repeated
+command runs those that are missing. The top of the script says how each method and average is
+defined.
+
 ## Running the suite
 
 Run a single planet and mode (output defaults to `debug_data/aquaplanet/` at the
@@ -113,7 +137,7 @@ Or run the full batch via `examples/aquaplanet/run_all.sh`.
 
 ## Output and restarts
 
-Each run writes one `climt.io` store, `{out}/{planet}_{mode}[_cork][_{boundary layer}][_seed{n}][_sppt{std}_n{n}][_jax]/`,
+Each run writes one `climt.io` store, `{out}/{planet}_{mode}[_cork][_{boundary layer}][_seed{n}][_sppt{std}_n{n}][_vort{rate}_n{n}][_jax]/`,
 through a single `OutputPlan` (`make_plan` in `run.py`; see the
 [output plans guide](../../docs/user-guide/output.qmd)):
 

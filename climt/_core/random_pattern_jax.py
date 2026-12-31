@@ -14,7 +14,7 @@ import jax
 import jax.numpy as jnp
 from gfs_dynamical_core.jax.transforms import enforce_triangular_truncation
 
-__all__ = ("advance", "decorrelation_seconds", "initial", "innovation", "shape",
+__all__ = ("advance", "decorrelation_seconds", "initial", "innovation", "noise", "shape",
            "vertical_taper")
 
 #: ``fold_in`` data of the initial pattern. The step that starts a second before 2000-01-01
@@ -40,7 +40,7 @@ def shape(config, trans_config):
                      jnp.exp(-ratio ** 2 * n * (n + 1) / 4.0), 0.0)
 
 
-def _noise(key, L):
+def noise(key, L):
     """Complex noise ``(L, 2L - 1)``, real and imaginary parts N(0, 1), but N(0, 2) for m = 0.
 
     ``enforce_triangular_truncation`` makes the field real, which drops the imaginary part of
@@ -67,16 +67,16 @@ def initial(step_std, config, key, trans_config, dt):
     standard deviation ``step_std`` (one per n); complex ``(L, 2L - 1)``."""
     L = trans_config.L
     std = step_std / jnp.sqrt(innovation(config, dt))
-    noise = _noise(jax.random.fold_in(jax.random.fold_in(key, jnp.uint32(INITIAL)), 0), L)
-    return enforce_triangular_truncation(std[:, None] * noise, L, trans_config.truncation)
+    eta = noise(jax.random.fold_in(jax.random.fold_in(key, jnp.uint32(INITIAL)), 0), L)
+    return enforce_triangular_truncation(std[:, None] * eta, L, trans_config.truncation)
 
 
 def advance(pattern, step_std, config, key, time_seconds, trans_config, dt):
     """``pattern`` one step later; ``time_seconds`` is the model time at the step's start."""
     L = trans_config.L
-    noise = _noise(jax.random.fold_in(key, _step_number(time_seconds)), L)
+    eta = noise(jax.random.fold_in(key, _step_number(time_seconds)), L)
     phi = jnp.exp(-dt / decorrelation_seconds(config))
-    stepped = phi * pattern + step_std[:, None] * noise
+    stepped = phi * pattern + step_std[:, None] * eta
     return enforce_triangular_truncation(stepped, L, trans_config.truncation)
 
 

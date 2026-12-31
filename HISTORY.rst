@@ -17,6 +17,9 @@ Unreleased
   both. The kinetic energy it adds to each column is the new quantity
   ``tendency_of_atmosphere_kinetic_energy_content_due_to_stochastic_perturbation``. A checkpoint now says
   which noise its run had, and a model with another kind or other settings refuses it.
+* **Added** — ``examples/aquaplanet/run.py`` takes ``--vorticity-noise RATE`` and ``--noise-seed N``, and
+  ``examples/aquaplanet/clone_spread.py`` measures how fast clones of one checkpoint part with SPPT, with
+  the random wind, or after one perturbation of surface pressure.
 * **Added** — the JAX GCM of ``examples/aquaplanet`` reports temperature and humidity at 2 m, and takes
   ``--sppt STD`` and ``--sppt-seed N``. Its checkpoints from before cannot be continued: they lack the new
   fields.
