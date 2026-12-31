@@ -5,8 +5,8 @@ Each coefficient of the pattern follows
 
     r_nm(t + dt) = phi r_nm(t) + std_n eta_nm,    phi = exp(-dt / decorrelation_time),
 
-with eta complex Gaussian noise (Palmer et al. 2009, ECMWF Tech. Memo. 598,
-appendix 8.1). The noise of a step depends on the key and on the model time
+with eta complex Gaussian noise, E|eta|**2 = 2 for every n and m (Palmer et al. 2009,
+ECMWF Tech. Memo. 598, appendix 8.1). The noise of a step depends on the key and on the model time
 only, so a member's run does not depend on how it was cut into calls or on
 which members ran beside it.
 
@@ -29,8 +29,8 @@ ENTHALPY_TENDENCY = "tendency_of_atmosphere_enthalpy_content_due_to_stochastic_p
 
 _PERTURBED = ("air_temperature", "eastward_wind", "northward_wind", "specific_humidity")
 
-#: ``fold_in`` data of the initial pattern. The step that ends at 2000-01-01 has
-#: this number too (-1 as uint32), so the initial pattern folds in a 0 after it.
+#: ``fold_in`` data of the initial pattern. The step that starts a second before 2000-01-01
+#: has this number too (-1 as uint32), so the initial pattern folds in a 0 after it.
 _INITIAL = 2 ** 32 - 1
 
 
@@ -50,25 +50,39 @@ def forcing_std(config, trans_config, dt):
     With ``shape_n = exp(-(length / radius)**2 n (n + 1) / 4)`` for n = 1 ... T, the
     truncation, and 0 elsewhere,
 
-        std_n = sigma sqrt(1 - phi**2) sqrt(4 pi / sum_n (4 n + 1) shape_n**2) shape_n
+        std_n = sigma sqrt(1 - phi**2) sqrt(4 pi / sum_n 2 (2 n + 1) shape_n**2) shape_n
 
-    makes the variance on the grid sigma**2 on every grid. The weight is 4n + 1 and
-    not 2n + 1 because ``enforce_triangular_truncation`` makes the field real: it
-    keeps E|eta|**2 = 2 for each of the 2n coefficients with m != 0 and leaves 1 for
-    m = 0.
+    makes the variance sigma**2 at every grid point of every grid: each of the 2n + 1
+    coefficients of n has E|eta|**2 = 2 (see ``_noise``).
     """
     n = jnp.arange(trans_config.L)
     ratio = config.correlation_length_m / trans_config.radius
     shape = jnp.where((n >= 1) & (n <= trans_config.truncation),
                       jnp.exp(-ratio ** 2 * n * (n + 1) / 4.0), 0.0)
-    norm = jnp.sqrt(4.0 * jnp.pi / jnp.sum((4 * n + 1) * shape ** 2))
+    norm = jnp.sqrt(4.0 * jnp.pi / jnp.sum(2 * (2 * n + 1) * shape ** 2))
     return config.standard_deviation * jnp.sqrt(_innovation(config, dt)) * norm * shape
 
 
 def _noise(key, L):
-    """Complex noise ``(L, 2L - 1)``, real and imaginary parts N(0, 1)."""
+    """Complex noise ``(L, 2L - 1)``, real and imaginary parts N(0, 1), but N(0, 2) for m = 0.
+
+    ``enforce_triangular_truncation`` makes the field real, which drops the imaginary part of
+    m = 0. With E|eta|**2 = 2 for every m all the same, the variance is that of a pattern without
+    a preferred latitude; with half of it at m = 0 it would be too small near the poles.
+    """
     parts = jax.random.normal(key, (2, L, 2 * L - 1), dtype=jnp.float64)
-    return parts[0] + 1j * parts[1]
+    return (parts[0] + 1j * parts[1]).at[:, L - 1].multiply(jnp.sqrt(2.0))
+
+
+def _step_number(time_seconds):
+    """The step's ``fold_in`` data: the model time in whole seconds.
+
+    Two steps of 1 s or more never share it. The time over the step, rounded, would not do: on a
+    clock half a step off whole steps, rounding to even or round-off gives neighbours one number.
+    """
+    seconds = jnp.floor(jnp.asarray(time_seconds) + 0.5)
+    # Through int64: a negative float has no defined conversion to uint32.
+    return seconds.astype(jnp.int64).astype(jnp.uint32)
 
 
 def initial_pattern(config, key, trans_config, dt):
@@ -82,9 +96,7 @@ def initial_pattern(config, key, trans_config, dt):
 def next_pattern(pattern, config, key, time_seconds, trans_config, dt):
     """``pattern`` one step later; ``time_seconds`` is the model time at the step's start."""
     L = trans_config.L
-    # Through int64: a negative float has no defined conversion to uint32.
-    step = jnp.round(jnp.asarray(time_seconds) / dt).astype(jnp.int64).astype(jnp.uint32)
-    noise = _noise(jax.random.fold_in(key, step), L)
+    noise = _noise(jax.random.fold_in(key, _step_number(time_seconds)), L)
     phi = jnp.exp(-dt / _decorrelation_seconds(config))
     stepped = phi * pattern + forcing_std(config, trans_config, dt)[:, None] * noise
     return enforce_triangular_truncation(stepped, L, trans_config.truncation)

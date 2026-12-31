@@ -71,6 +71,18 @@ def test_pattern_has_the_requested_standard_deviation(L):
 
 
 @pytest.mark.jax
+@pytest.mark.parametrize("L", [16, 32])
+def test_standard_deviation_is_the_same_at_every_latitude(L):
+    # next to a pole a pattern has one value on all longitudes, so this takes many patterns
+    tc = _config(L)
+    std = jax.jit(jax.vmap(lambda key: pattern_on_grid(
+        initial_pattern(SPPT(standard_deviation=0.5), key, tc, DT), tc)))
+    squares = np.mean([np.mean(np.asarray(std(keys)) ** 2, axis=(0, 2))
+                       for keys in _keys(4000).reshape(10, 400, 2)], axis=0)
+    assert_allclose(np.sqrt(squares), 0.5, rtol=0.05)
+
+
+@pytest.mark.jax
 def test_forcing_is_zero_outside_the_truncation():
     tc = _config(16)
     std = np.asarray(forcing_std(SPPT(), tc, DT))
@@ -127,6 +139,25 @@ def test_times_before_2000_have_their_own_noise():
     # nor does the step that ends at 2000-01-01 (number -1) repeat the initial noise
     noise = patterns[1] - np.exp(-DT / 21600.0) * np.asarray(p)
     assert not np.allclose(noise, np.sqrt(1 - np.exp(-2 * DT / 21600.0)) * np.asarray(p))
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("minutes", [5, 20, 30, 60])
+@pytest.mark.parametrize("offset", [0, 0.25, 0.5, 0.75])
+def test_no_two_steps_share_their_noise(minutes, offset):
+    """Whatever the clock's offset from whole steps, before and long after 2000, and with
+    round-off in the clock."""
+    tc, cfg, key = _config(16), SPPT(), _keys(1)[0]
+    zero = jnp.zeros((16, 31), dtype=complex)
+    dt = 60.0 * minutes
+    noise = jax.jit(jax.vmap(lambda t: next_pattern(zero, cfg, key, t, tc, dt)[1:4, 15:18]))
+    round_off = np.random.default_rng(0).uniform(-1e-6, 1e-6, 400)
+    for years in (-150, 0, 300):
+        start = np.round(years * 365.25) * 86400.0 - 200 * dt + offset * dt
+        times = start + dt * np.arange(400)
+        for clock in (times, times + round_off):
+            drawn = np.asarray(noise(jnp.asarray(clock))).reshape(400, -1)
+            assert len(np.unique(drawn, axis=0)) == 400
 
 
 @pytest.mark.jax

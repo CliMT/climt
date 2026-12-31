@@ -6,6 +6,7 @@ This module is imported lazily by ``climt.build_gcm`` only when
 """
 
 from collections.abc import Mapping
+import dataclasses
 
 import jax
 import jax.numpy as jnp
@@ -354,15 +355,16 @@ class JaxGCM(_JaxScanModel):
                              "stochastic=SPPT(...)")
         return {**carry, "stochastic": {**carry["stochastic"], "key": jax.random.PRNGKey(seed)}}
 
+    def checkpoint(self):
+        """As in ``_JaxScanModel``, with the settings of the noise."""
+        return {**super().checkpoint(), "stochastic": _noise_settings(self._stochastic)}
+
     def restore(self, checkpoint):
         """Continue from ``checkpoint`` (from ``checkpoint()`` on a model built the
-        same way), bit for bit. SPPT's pattern and key are the checkpoint's."""
-        saved, live = WATER_TENDENCY in checkpoint["state"], self._stochastic is not None
-        if saved != live:
-            raise ValueError(
-                "the checkpoint was written by a model built {} stochastic=SPPT(...), and this "
-                "model was built {} it".format(*(
-                    ("with", "without") if saved else ("without", "with"))))
+        same way), bit for bit. The noise's pattern and key are the checkpoint's, so
+        the seed may differ; ``ValueError`` if another setting does."""
+        # nothing said: written before climt had noise
+        _check_noise_settings(checkpoint.get("stochastic", {}), _noise_settings(self._stochastic))
         super().restore(checkpoint)
 
     def _perturb(self, tendencies, grid, full_raw, carry, time_seconds):
@@ -472,6 +474,32 @@ class JaxGCM(_JaxScanModel):
             "stochastic": stochastic_carry,
         }
         return next_state, next_carry
+
+
+def _noise_settings(stochastic):
+    """``{class name: {setting: value}}`` of the noise, without its seed, as plain values."""
+    if stochastic is None:
+        return {}
+    settings = {field.name: getattr(stochastic, field.name)
+                for field in dataclasses.fields(stochastic) if field.name != "seed"}
+    return {type(stochastic).__name__: {
+        name: tuple(value) if isinstance(value, (tuple, list)) else value
+        for name, value in settings.items()}}
+
+
+def _check_noise_settings(saved, live):
+    """``ValueError`` if a checkpoint's noise is not the model's, naming what differs."""
+    for kind in sorted(set(saved) | set(live)):
+        if (kind in saved) != (kind in live):
+            raise ValueError(
+                "the checkpoint was written by a model built {} stochastic={}(...), and this "
+                "model was built {} it".format(*(
+                    ("with", kind, "without") if kind in saved else ("without", kind, "with"))))
+        differ = ["{}={!r} in the checkpoint, {!r} here".format(name, saved[kind].get(name), value)
+                  for name, value in live[kind].items() if saved[kind].get(name) != value]
+        if differ:
+            raise ValueError("the checkpoint was written with other settings of {}: {}".format(
+                kind, "; ".join(differ)))
 
 
 def _sppt_taper(stochastic, dyn_config):

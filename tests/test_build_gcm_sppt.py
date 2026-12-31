@@ -39,7 +39,7 @@ def dataarray_backend():
         sympl.set_backend(prev)
 
 
-def _build(stochastic, start=START):
+def _build(stochastic, start=START, surface=True):
     """The Earth slab aquaplanet with CORK, 31 x 16 and 10 levels."""
     with planet_context("earth"):
         components = demo_components("earth", cork=True, wrap_steppers=True)
@@ -47,7 +47,8 @@ def _build(stochastic, start=START):
                            start_time=start)
         return climt.build_gcm(
             state, timestep=DT, tendency_components=components["tendency_components"],
-            surface=_make_surface("earth"), stochastic=stochastic, backend="jax")
+            surface=_make_surface("earth") if surface else None, stochastic=stochastic,
+            backend="jax")
 
 
 def _run(model, n_steps):
@@ -109,13 +110,14 @@ def test_same_seed_same_run_other_seed_other_run():
 def test_restart_mid_day_is_bit_for_bit():
     start = datetime(2000, 1, 1, 9, 0)
     whole = _run(_build(SPPT(seed=3), start), 8)
-    first = _run(_build(SPPT(seed=3), start), 4)
+    # after 3 steps, between two radiation steps: the cached radiation is needed too
+    first = _run(_build(SPPT(seed=3), start), 3)
     checkpoint = first.checkpoint()
     assert all(isinstance(x, (np.ndarray, float, int)) for x in checkpoint["carry"])
     # another seed: the key comes from the checkpoint, not from the model
     second = _build(SPPT(seed=99), start)
     second.restore(checkpoint)
-    _run(second, 4)
+    _run(second, 5)
     assert second.time == whole.time and second.step_index == whole.step_index == 8
     _assert_same_state(whole, second)
     for a, b in zip(jax.tree_util.tree_leaves(whole.carry),
@@ -129,6 +131,65 @@ def test_checkpoint_without_sppt_is_refused():
         noisy.restore(plain.checkpoint())
     with pytest.raises(ValueError, match="with stochastic=SPPT"):
         plain.restore(noisy.checkpoint())
+
+
+def test_checkpoint_with_other_settings_is_refused():
+    checkpoint = _build(SPPT()).checkpoint()
+    other = _build(SPPT(standard_deviation=0.1, decorrelation_time=timedelta(hours=1), seed=4))
+    with pytest.raises(ValueError, match="SPPT") as error:
+        other.restore(checkpoint)
+    for text in ("standard_deviation", "0.5", "0.1", "decorrelation_time"):
+        assert text in str(error.value)
+    for text in ("seed", "correlation_length_m", "taper"):
+        assert text not in str(error.value)
+
+
+def test_checkpoint_from_before_the_noise_goes_into_a_model_without_it():
+    plain = _build(None)
+    old = {name: value for name, value in plain.checkpoint().items() if name != "stochastic"}
+    plain.restore(old)
+    with pytest.raises(ValueError, match="without stochastic=SPPT"):
+        _build(SPPT()).restore(old)
+
+
+def test_without_noise_the_dynamics_get_what_the_physics_made(monkeypatch):
+    """With ``stochastic=None`` nothing comes between the two, so the run is that of a model
+    that knows of no noise."""
+    seen = {}
+    physics, dynamics = gcm_jax.run_physics_step, gcm_jax.gfs_step
+
+    def run_physics_step(*args, **kwargs):
+        seen["made"] = physics(*args, **kwargs)
+        return seen["made"]
+
+    def gfs_step(spec, grid, tendencies, setup):
+        seen["given"] = tendencies
+        return dynamics(spec, grid, tendencies, setup)
+
+    monkeypatch.setattr(gcm_jax, "run_physics_step", run_physics_step)
+    monkeypatch.setattr(gcm_jax, "gfs_step", gfs_step)
+    model = _run(_build(None), 2)
+    with jax.disable_jit():
+        model._step(model.state, model.params, model.carry)
+    made = seen["made"][2]
+    assert {"air_temperature", "eastward_wind", "specific_humidity"} <= set(seen["given"])
+    for name, tendency in seen["given"].items():
+        assert_array_equal(tendency, model._gfs_tend_plans[name].apply(made[name], xp=np),
+                           err_msg=name)
+
+
+def test_steps_from_a_quarter_past_do_not_repeat_their_noise():
+    # the clock is always half a step off whole steps (the hourly sea takes no such start)
+    model = _build(SPPT(seed=1), datetime(2000, 1, 1, 0, 15), surface=False)
+    phi, noise = np.exp(-1800.0 / 21600.0), []
+    before = np.asarray(model.carry["stochastic"]["pattern"])
+    for _ in range(4):
+        after = np.asarray(_run(model, 1).carry["stochastic"]["pattern"])
+        noise.append(after - phi * before)
+        before = after
+    for i, a in enumerate(noise):
+        for b in noise[i + 1:]:
+            assert not np.allclose(a, b, rtol=0, atol=1e-6)
 
 
 def test_reseed_keeps_the_pattern():
@@ -242,8 +303,8 @@ def test_diagnostics_are_the_added_water_and_heat(monkeypatch):
 
 def test_size_of_the_sppt_water_leak():
     """SPPT does not conserve water. In the first 2 days from this start it adds
-    1.14e-6 kg m^-2 s^-1 (0.10 mm/day) in the global mean, most of it on the first day
-    (2.2e-6, then 0.1e-6; six seeds gave 0.7e-6 to 1.4e-6 over the 2 days, all of them
+    1.45e-6 kg m^-2 s^-1 (0.13 mm/day) in the global mean, most of it on the first day
+    (2.6e-6, then 0.3e-6; six seeds gave 0.9e-6 to 1.5e-6 over the 2 days, all of them
     positive). Bounded at twice that, so that a change in the leak is seen."""
     model = _build(SPPT(seed=0))
     plan = OutputPlan(None, [
@@ -251,4 +312,4 @@ def test_size_of_the_sppt_water_leak():
     model.run(96, outputs=plan)
     (_, _, means), = plan.results["leak"]
     leak = float(means[WATER_TENDENCY])
-    assert 0 < abs(leak) < 2 * 1.14e-6
+    assert 0 < abs(leak) < 2 * 1.45e-6

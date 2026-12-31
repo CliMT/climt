@@ -71,10 +71,10 @@ Port the pattern from `gfs_dynamical_core/examples/stochastic_sppt/sppt.py`, wit
 ```
 shape_n  = exp(-(length / radius)² n(n+1) / 4)
 φ        = exp(-dt / decorrelation_time)
-std_n    = σ · sqrt(1 - φ²) · sqrt(4π / Σ_n (4n+1) shape_n²) · shape_n
+std_n    = σ · sqrt(1 - φ²) · sqrt(4π / Σ_n 2(2n+1) shape_n²) · shape_n
 ```
 
-The `4n+1` is there because `enforce_triangular_truncation` imposes a real field, which doubles the variance of every m > 0. A check on 31 December 2026 gave a variance of 0.248–0.249 for a target of 0.25 at L = 32, 40, 48 and 64.
+`enforce_triangular_truncation` imposes a real field, which drops the imaginary part of m = 0. So the m = 0 noise is multiplied by √2: then each of the 2n+1 coefficients has the variance 2, and σ is the standard deviation at every latitude. (Corrected after the review: the plan first had the weight 4n+1 and no √2, which is right in the global mean but gives 0.41 instead of 0.5 at 87 degrees.)
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -106,7 +106,7 @@ def test_settings_are_checked():
 ```
 
 - [ ] **Step 2:** Run `pytest tests/test_sppt_jax.py -v`. Expected: import error.
-- [ ] **Step 3: Implement.** The step's key is `jax.random.fold_in(key, uint32(round(time_seconds / dt)))`; the initial pattern's is `fold_in(key, 2**32 - 1)`.
+- [ ] **Step 3: Implement.** The step's key is `jax.random.fold_in(key, uint32(floor(time_seconds + 0.5)))`, the model time in whole seconds; the initial pattern's is `fold_in(fold_in(key, 2**32 - 1), 0)`. (Corrected after the review: with `round(time_seconds / dt)` a clock half a step off whole steps gave neighbouring steps the same noise.)
 - [ ] **Step 4:** Run the tests, and `pytest tests/test_jax_isolation.py`. Expected: PASS.
 - [ ] **Step 5:** Commit `feat(sppt): a random pattern with the same amplitude on every grid`.
 
