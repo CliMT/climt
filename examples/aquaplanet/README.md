@@ -84,6 +84,12 @@ the surface's flux of buoyancy is upward (`convective_boundary_layer_height`, 0 
 `--seed 1` starts a GCM from other random winds and adds `_seed1` to the name. Two runs that
 differ only in the seed show how large a difference chance alone can make.
 
+`--sppt 0.5` (JAX GCM only) multiplies the summed physics tendencies of temperature, wind and
+humidity by a random pattern with that standard deviation (`climt.SPPT`), so that runs from one
+start part; `--sppt-seed 1` draws other noise. Together they add `_sppt0.5_n1` to the name. SPPT
+does not conserve water or energy: see
+[the guide](../../docs/user-guide/compiled_models_jax.qmd#random-physics-tendencies-sppt).
+
 ## Running the suite
 
 Run a single planet and mode (output defaults to `debug_data/aquaplanet/` at the
@@ -107,7 +113,7 @@ Or run the full batch via `examples/aquaplanet/run_all.sh`.
 
 ## Output and restarts
 
-Each run writes one `climt.io` store, `{out}/{planet}_{mode}[_cork][_{boundary layer}][_seed{n}][_jax]/`,
+Each run writes one `climt.io` store, `{out}/{planet}_{mode}[_cork][_{boundary layer}][_seed{n}][_sppt{std}_n{n}][_jax]/`,
 through a single `OutputPlan` (`make_plan` in `run.py`; see the
 [output plans guide](../../docs/user-guide/output.qmd)):
 
@@ -257,6 +263,11 @@ Requirements and differences from `--backend numba`:
   `n_lon == 2 * n_lat - 1` (for example `nx=79, ny=40` at T24). When `--nx` is
   omitted, `run.py` defaults to `2 * ny - 1` for `--backend jax` and `80` for
   `--backend numba`; an explicit incompatible `--nx` raises `CompileError`.
+- **Fields near the surface.** The JAX GCM's state also has `air_temperature_at_2m`,
+  `specific_humidity_at_2m` and the wind at 10 m (`SurfaceLayerDiagnostics`), for output plans.
+  They are of the state each step starts from, with the drag that the boundary layer reported
+  in the step before. Checkpoints of JAX GCM runs made before they were added cannot be
+  continued.
 - **Single-column time stepping.** Just as `make_column_stepper` keeps
   `HuangCondensation` and `StableBoundaryLayer` outside `AdamsBashforth` under
   numba, the JAX column path passes their unwrapped `Stepper` instances via
