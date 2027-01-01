@@ -423,6 +423,29 @@ class TestBulkMicrophysics(ComponentBaseColumn, ComponentBase3D):
         return self.moisten(super(TestBulkMicrophysics, self).get_3d_input_state(component))
 
 
+class TestCloudSC(ComponentBaseColumn, ComponentBase3D):
+    def get_component_instance(self):
+        return climt.CloudSC()
+
+    def add_cloud(self, state):
+        """Air from 290 K to 210 K, moist and dry layers in turn, with half a cover of cloud and all four species."""
+        p = state["air_pressure"].values / 1e5
+        level = np.arange(p.shape[0]).reshape((-1,) + (1,) * (p.ndim - 1))
+        state["air_temperature"].values[:] = np.maximum(290. * p**.19, 210.)
+        state["specific_humidity"].values[:] = np.where(level % 2, .014, .006) * p**3.5
+        state["cloud_area_fraction_in_atmosphere_layer"].values[:] = .5
+        for name, amount in (("cloud_liquid_water_mixing_ratio", 4e-4), ("cloud_ice_mixing_ratio", 1e-4),
+                             ("mass_fraction_of_liquid_precipitation_in_air", 1e-4), ("mass_fraction_of_snow_in_air", 1e-4)):
+            state[name].values[:] = amount * p
+        return state
+
+    def get_1d_input_state(self, component=None):
+        return self.add_cloud(super(TestCloudSC, self).get_1d_input_state(component))
+
+    def get_3d_input_state(self, component=None):
+        return self.add_cloud(super(TestCloudSC, self).get_3d_input_state(component))
+
+
 class TestGridScaleCondensation(ComponentBaseColumn, ComponentBase3D):
     def get_component_instance(self):
         return GridScaleCondensation()

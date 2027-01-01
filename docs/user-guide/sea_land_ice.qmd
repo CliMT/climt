@@ -411,7 +411,8 @@ mask = climt.LandMask()          # load_topography=True by default
 state.update(mask(state))        # sets area_type AND land_ice_thickness
 ```
 
-The underlying data (ice-surface minus bedrock, ETOPO 2022) and how to swap in
+The underlying data (ice-surface minus bedrock, or the floating thickness of
+ice shelves, ETOPO 2022) and how to swap in
 your own is documented under [Topography](topography.qmd).
 
 `sea_ice_thickness` is prognostic and evolves from zero; a sea-ice-concentration
