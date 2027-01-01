@@ -16,6 +16,11 @@ the O₃ and O₂ cross-sections of SOCRATES. Their g-points count sunlight
 (`sun_lean`), with a g split per band, and CO₂ is an axis of the main k. The
 default table of `CorkCloudOptics` fits both.
 
+All tables of the three paragraphs above were built before climt issue 299 was mended:
+their absorption between lines is too high, because line wings were interpolated over 2 cm⁻¹
+(10 cm⁻¹ for Titan). For Earth this lowers the clear-sky OLR by 0.5 to 0.9 W m⁻² and raises the
+absorbed sunlight by 0.1 W m⁻². A table rebuilt from its recipe now differs by this much.
+
 The Venus tables are derived from **G. Chaverot's Zenodo
 dataset 16795590** (CC-BY 4.0, https://zenodo.org/records/16795590), re-binned
 to cork resolution by `scripts/generate_cork_tables.py`.

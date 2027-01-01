@@ -5,6 +5,11 @@ History
 Unreleased
 ----------
 
+* **Fixed** — The builder of CORK tables no longer makes the absorption between lines too high (climt issue 299).
+  It computed the wings of lines every 20 points, 2 cm^-1 at the recipes' spacing of 0.1 cm^-1, and interpolated; now
+  at most 0.2 cm^-1 apart. In two clear Earth columns the old distance lowered the outgoing longwave by 0.5 and
+  0.9 W m^-2. Files built for SOCRATES do not change. **The shipped tables are not rebuilt yet** and keep the error;
+  a table built from a shipped recipe now differs from the shipped one.
 * **Changed** — ``SecondBEST``'s soil has a water budget: rain wets it and evaporation dries it. Before, its water
   changed by freezing and melting only, so no dry spell could dry the soil. ``SecondBEST()`` now reads
   ``convective_precipitation_rate`` and ``stratiform_precipitation_rate`` and reports ``runoff_rate`` and the new

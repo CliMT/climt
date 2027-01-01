@@ -40,7 +40,7 @@ from ..data import continua, mtckd
 from ..data.kappa import _uniform, line_k, load_line_list, mass_fractions, mtckd_k
 from ..data.lines import import_hapi
 
-ENGINE_VERSION = 2
+ENGINE_VERSION = 3        # 3: wings of lines interpolated over 0.2 cm-1, not 2 (kappa.WING_SPACING)
 CACHE_DIR = Path(__file__).resolve().parents[3] / "spectral_build" / "optimize_cache"
 
 

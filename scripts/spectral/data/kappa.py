@@ -48,6 +48,20 @@ from . import continua, lbl
 from . import lines as lines_mod
 
 
+#: Widest distance (cm-1) between the wavenumbers at which the wing of a line is
+#: computed; ``lbl.absorption`` interpolates between them. Its own default is every
+#: 20th point, made for SOCRATES's finer grids. At the recipes' 0.1 cm-1 that is
+#: 2 cm-1, wider than the 0.5 cm-1 core it sums exactly, and the absorption between
+#: lines came out too high (climt issue 299). ``climt.lbl`` has the same value.
+WING_SPACING = 0.2
+
+
+def wing_step(dnu: float) -> int:
+    """``lbl.absorption``'s ``coarse_factor`` on a grid of spacing ``dnu`` (cm-1):
+    at most 20 points, and at most ``WING_SPACING``."""
+    return min(20, max(1, int(WING_SPACING / dnu + 1e-6)))
+
+
 class LineSettings(NamedTuple):
     """How one absorber's lines are computed."""
     cutoff_cm1: float                 # lines are cut this far from their centre
@@ -118,7 +132,7 @@ def line_k(line_list, s: LineSettings, nu0: float, dnu: float, n: int,
         return np.zeros(n)
     k = lbl.absorption(nu0, dnu, n, lines_mod.adjust_lines(line_list, T, p, f),
                        s.cutoff_cm1, chi_factor=s.chi_factor,
-                       subtract_cutoff=s.subtract_cutoff, T=T)
+                       subtract_cutoff=s.subtract_cutoff, T=T, coarse_factor=wing_step(dnu))
     return np.maximum(k, 0.0, out=k)
 
 
