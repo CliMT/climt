@@ -113,6 +113,7 @@ The following components implement JAX `array_call` paths:
   TRAPPIST-1e, and 7-D Earth correlated-k tables);
 - `HuangCondensation`;
 - `BulkMicrophysics`;
+- `CloudSC`;
 - `EmanuelConvectionPython`;
 - `SimCloud`;
 - `StableBoundaryLayer`;
