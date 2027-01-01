@@ -5,6 +5,13 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``build_column_model`` with Adams-Bashforth gives the surface the water that the air loses
+  (climt issue 313). The precipitation that tendency components report (``convective_precipitation_rate``,
+  ``stratiform_precipitation_rate``, ``precipitation_amount``, ``snowfall_amount``) now has the weights of their
+  tendencies. Before, the ground got the rain of the last call, up to 0.12 mm in a step of 10 minutes more or less
+  than left the air at order 3, and 0.35 mm at order 4. The rain in the state is now the extrapolated one, and can be
+  negative for a step or two where rain stops. Columns with Euler steps and ``build_gcm`` do not change. Checkpoints of
+  Adams-Bashforth columns with such rain from before cannot be continued.
 * **Fixed** — ``LandMask`` marks the Antarctic ice shelves as ``land_ice`` (climt issue 283). They were ``sea``: with
   prescribed sea surface temperature and no sea ice, open water that gave the air about 200 W m^-2 in the
   polar night. 175 cells of the bundled 2-degree mask change from ``sea`` to ``land_ice``, 0.36 % of the globe, all

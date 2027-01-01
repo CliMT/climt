@@ -111,11 +111,36 @@ def demo_state(planet, components, nz=25):
     return state
 
 
+class PrecipitationOfTheStep:
+    """What ``build_column_model`` does to the precipitation that tendency components report and
+    ``sympl.AdamsBashforth`` does not: give it the weights of the tendencies, so that it is the
+    water the air loses in the step. Call it on the diagnostics of every step."""
+
+    names = ("convective_precipitation_rate", "stratiform_precipitation_rate",
+             "precipitation_amount", "snowfall_amount")
+    weights = ((1.0,), (1.5, -0.5), (23.0 / 12, -4.0 / 3, 5.0 / 12),
+               (55.0 / 24, -59.0 / 24, 37.0 / 24, -3.0 / 8))
+
+    def __init__(self, order):
+        self._order = order
+        self._history = []
+
+    def __call__(self, diagnostics):
+        now = {name: diagnostics[name].copy(deep=True) for name in self.names if name in diagnostics}
+        self._history = [now] + self._history[:self._order - 1]
+        for name in now:
+            diagnostics[name] = now[name].copy(deep=True)
+            diagnostics[name].values[...] = sum(
+                w * past[name].values for w, past in zip(self.weights[len(self._history) - 1], self._history))
+        return diagnostics
+
+
 def sympl_loop(state, components, timestep, n_steps, surface=None):
     """Reference sympl loop matching ``examples/simcloud_test/amip_runs.py``.
 
     Runs diagnostics, ``AdamsBashforth(*tendency_components)``, steppers,
-    resets prescribed fields, advances ``state["time"]``, then calls
+    gives the precipitation the weights of the tendencies
+    (``PrecipitationOfTheStep``), resets prescribed fields, advances ``state["time"]``, then calls
     ``surface(state)`` if provided.
     """
     state = copy.deepcopy(state)
@@ -127,6 +152,7 @@ def sympl_loop(state, components, timestep, n_steps, surface=None):
     tendency_components = components.get("tendency_components", ())
     steppers = components.get("steppers", ())
     time_stepper = sympl.AdamsBashforth(*tendency_components, order=order) if tendency_components else None
+    precipitation = PrecipitationOfTheStep(order)
     prescribed = {
         name: state[name].values.copy()
         for name in components.get("prescribed", ())
@@ -136,7 +162,7 @@ def sympl_loop(state, components, timestep, n_steps, surface=None):
             state.update(diagnostic(state))
         if time_stepper is not None:
             diagnostics, state = time_stepper(state, timestep)
-            state.update(diagnostics)
+            state.update(precipitation(diagnostics))
         for stepper in steppers:
             diagnostics, new_state = stepper(state, timestep)
             state.update(diagnostics)
