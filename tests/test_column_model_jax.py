@@ -217,7 +217,9 @@ def test_jax_column_matches_numba_with_cork(planet):
             f"step 200={d200:.3e} ({f200}), "
             f"step 300={d300:.3e} ({f300})"
         )
-        if d100 > 0.0 and d300 > 10.0 * d100:
+        # Growth counts only above 1e-10, the tolerance of the test without CORK: below it, the ratio is one of
+        # two round-off errors, and changes with the tables and the machine.
+        if d300 > max(10.0 * d100, 1e-10):
             pytest.fail(
                 f"CORK relative diff grew >10x for {planet}: "
                 f"step 100={d100:.3e} ({f100}), "
