@@ -5,6 +5,12 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``LandMask`` marks the Antarctic ice shelves as ``land_ice`` (climt issue 283). They were ``sea``: with
+  prescribed sea surface temperature and no sea ice, open water that gave the air about 200 W m^-2 in the
+  polar night. 175 cells of the bundled 2-degree mask change from ``sea`` to ``land_ice``, 0.36 % of the globe, all
+  south of 64 S, with their height and ice thickness (shelves: the thickness that floats at that height).
+  This changes the lower boundary of every run that uses ``LandMask``, relative to climt 1.0.0 and to the atmosphere
+  tagged ``amip-freeze``. Other cells of the two files are the same bit for bit.
 * **Added** — ``CloudSC``, a port of ECMWF's cloud scheme CLOUDSC: a ``Stepper`` that carries cloud liquid, cloud
   ice, rain, snow and a cloud cover, for water on Earth, with NumPy and JAX. With ECMWF's constants it gives the
   numbers of ECMWF's code to round-off. Water closes; heat, with the heat of fusion of ice and snow, changes by that
