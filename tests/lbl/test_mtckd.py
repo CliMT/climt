@@ -1,8 +1,8 @@
-"""MT_CKD download and cache (scripts/spectral/data/mtckd.py). The download is
+"""MT_CKD download and cache (climt/lbl/mtckd.py). The download is
 faked: no test touches the network."""
 import pytest
 
-from scripts.spectral.data import mtckd
+from climt.lbl import download, mtckd
 
 
 @pytest.fixture
@@ -19,7 +19,7 @@ def test_mtckd_bad_checksum_refuses(cache, monkeypatch):
         calls.append(url)
         dest.write_bytes(b"not the MT_CKD file")
 
-    monkeypatch.setattr(mtckd, "_download", fake)
+    monkeypatch.setattr(download, "_download", fake)
     with pytest.raises(ValueError, match="sha256"):
         mtckd.mtckd_path()
     assert calls == [mtckd.MTCKD_URL]
@@ -36,7 +36,7 @@ def test_mtckd_good_checksum_cached(cache, monkeypatch):
         calls.append(url)
         dest.write_bytes(payload)
 
-    monkeypatch.setattr(mtckd, "_download", fake)
+    monkeypatch.setattr(download, "_download", fake)
     p = mtckd.mtckd_path()
     assert p.read_bytes() == payload and p.parent == cache / "mtckd"
     assert mtckd.mtckd_path(offline=True) == p and len(calls) == 1
@@ -48,14 +48,14 @@ def test_mtckd_download_failure_leaves_nothing(cache, monkeypatch):
         dest.write_bytes(b"partial")
         raise ConnectionError("dropped")
 
-    monkeypatch.setattr(mtckd, "_download", fake)
+    monkeypatch.setattr(download, "_download", fake)
     with pytest.raises(RuntimeError, match="raw.githubusercontent"):
         mtckd.mtckd_path()
     assert [p for p in cache.rglob("*") if p.is_file()] == []
 
 
 def test_mtckd_offline_missing_errors(cache, monkeypatch):
-    monkeypatch.setattr(mtckd, "_download", lambda *a: pytest.fail("downloaded"))
+    monkeypatch.setattr(download, "_download", lambda *a: pytest.fail("downloaded"))
     with pytest.raises(FileNotFoundError, match=mtckd.MTCKD_URL):
         mtckd.mtckd_path(offline=True)
     monkeypatch.setenv("CLIMT_HITRAN_OFFLINE", "1")

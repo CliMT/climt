@@ -5,6 +5,7 @@ from ._components import (
     CorkLongwaveRadiation,
     CorkShortwaveRadiation,
     CorkCloudOptics,
+    LineByLineLongwaveRadiation,
     DataOcean,
     DcmipInitialConditions,
     DryConvectiveAdjustment,
@@ -194,6 +195,7 @@ __all__ = (
     CorkLongwaveRadiation,
     CorkShortwaveRadiation,
     CorkCloudOptics,
+    LineByLineLongwaveRadiation,
     EmanuelConvection,
     EmanuelConvectionPython,
     SlabSurface,
@@ -255,4 +257,4 @@ def has_fortran_extensions():
     return fortran_status()["state"] == "available"
 
 
-__version__ = "0.31.0"
+__version__ = "1.0.0"

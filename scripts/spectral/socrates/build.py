@@ -47,7 +47,8 @@ import numpy as np
 
 from . import bands as bands_mod
 from . import ckd
-from ..data import continua, hitran, lbl, lines, sources
+from climt.lbl import continua, hitran, kernel, lines
+from ..data import sources
 from .recipe import MOLAR_WEIGHT, SOCRATES_GAS_ID, Recipe
 from .specfile import (ContKTerms, GasKTerms, LegacyContinuum, Rayleigh, SpectralFile,
                        read_spectral_file, write_spectral_file)
@@ -378,7 +379,7 @@ def _fit_gas(recipe: Recipe, gas: str, band: int, lo, hi, excluded, spectrum, xs
     def k_of(p, T, gf):
         if ll is not None:
             adj = lines.adjust_lines(ll, T, p, gf)
-            k = lbl.absorption(nu[0], res, n, adj, lg.cutoff, chi_factor=lg.chi_factor,
+            k = kernel.absorption(nu[0], res, n, adj, lg.cutoff, chi_factor=lg.chi_factor,
                                subtract_cutoff=sub, T=T, mask=keep)
         else:
             k = np.zeros(n)

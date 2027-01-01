@@ -10,7 +10,7 @@ at each layer's own (p, T, composition) instead of on the table's grid:
            + Σ_CIA κ_CIA(ν; T, p)
 
 with exactly the calls ``scripts.spectral.data.kappa.kappa_grid`` makes per
-node (``lines.load_lines`` -> ``lines.adjust_lines`` -> ``lbl.absorption`` with
+node (``lines.load_lines`` -> ``lines.adjust_lines`` -> ``kernel.absorption`` with
 the recipe's cut-off, χ factor and H2O cut-off subtraction; ``continua.
 mtckd_self_k`` / ``mtckd_foreign_k``) and the recipe's CIA pairs
 (``cork.cia.cia_kappa_on_grid``, as ``cork.build.add_cia``). f_g is the gas's
@@ -64,8 +64,8 @@ sys.path.insert(0, str(REPO))
 from scripts.spectral.recipe import load  # noqa: E402
 from scripts.spectral.cork.build import line_settings  # noqa: E402
 from scripts.spectral.cork.cia import cia_kappa_on_grid  # noqa: E402
-from scripts.spectral.data import continua, lbl  # noqa: E402
-from scripts.spectral.data import lines as lines_mod  # noqa: E402
+from climt.lbl import continua, kernel  # noqa: E402
+from climt.lbl import lines as lines_mod  # noqa: E402
 from scripts.spectral.data.kappa import kappa_grid, mass_fractions, MOLAR_MASS_G  # noqa: E402
 
 NU_MIN, NU_MAX, DNU = 10.0, 3250.0, 0.1
@@ -180,7 +180,7 @@ class LayerKappa:
         if ll.nu.size == 0:
             return np.zeros(self.n)
         adj = self.adjust(ll, T, p, f)
-        k = lbl.absorption(self.nu0, self.dnu, self.n, adj, s.cutoff_cm1,
+        k = kernel.absorption(self.nu0, self.dnu, self.n, adj, s.cutoff_cm1,
                            chi_factor=s.chi_factor, subtract_cutoff=s.subtract_cutoff, T=T)
         return np.maximum(k, 0.0, out=k)
 

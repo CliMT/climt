@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from tests.spectral.conftest import SPECTRAL_REF_DIR, SOCRATES_SRC, need
-from scripts.spectral.data import continua
+from climt.lbl import continua
 
 O3_XSC = SOCRATES_SRC / "data/gases/ser_bdm_o3.xsc"
 O2_XSC = SOCRATES_SRC / "data/gases/jpl_o2.xsc"
@@ -74,7 +74,7 @@ def test_xsc_clamps_and_p0():
     assert k[0] > 0
 
 
-def test_mtckd_zero_above_range():
+def test_mtckd_zero_above_range(synthetic_mtckd):
     nu = np.array([25000.0, -100.0])
     assert np.all(continua.mtckd_self_k(nu, 280.0) == 0.0)
     assert np.all(continua.mtckd_foreign_k(nu, 1e5, 280.0) == 0.0)

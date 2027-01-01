@@ -50,6 +50,9 @@ module socrates_c_binder
 
   integer, parameter :: MAX_PATH_LEN = 254
   integer, parameter :: INITIAL_SLOTS = 8
+  ! Columns per call of runes. Blocks of 8 to 32 are also about 1.7 times faster
+  ! on one thread than 640 columns at once (TRAPPIST-1e's spectral files).
+  integer, parameter :: BLOCK_COLUMNS = 32
 
   type :: spectrum_slot
     logical :: in_use = .false.
@@ -547,13 +550,12 @@ contains
     real(c_double), intent(out), target, optional :: flux_direct(n_profile, 0:n_layer)
     real(c_double), intent(out), target, optional :: flux_direct_band(n_profile, 0:n_layer, n_band)
 
-    type(StrDiag) :: diag
     real(RealExt), allocatable :: layer_heat_capacity(:, :)
-    integer, allocatable :: f_rand_seed(:)
     character(len=256) :: err_buf
     integer :: h, np, nl, i_source, i_cloud_repr, i_overlap, i_inhom, i_st_water, i_st_ice
     integer :: j, l
-    logical :: use_clouds, use_mcica, has_any_cloud
+    logical :: use_clouds, use_mcica
+    integer :: n_block, ib
 
     call ereport_clear()
     status = 0_c_int32_t
@@ -678,67 +680,17 @@ contains
       end do
     end do
 
-    diag%flux_up => flux_up
-    diag%flux_down => flux_down
-    diag%heating_rate => heating_rate
-    diag%flux_up_clear => flux_up_clear
-    diag%flux_down_clear => flux_down_clear
-    if (is_sw .and. present(flux_direct)) then
-      diag%flux_direct => flux_direct
-    end if
-    if (l_band_fluxes /= 0_c_int32_t) then
-      diag%flux_up_band => flux_up_band
-      diag%flux_down_band => flux_down_band
-      if (is_sw .and. present(flux_direct_band)) then
-        diag%flux_direct_band => flux_direct_band
-      end if
-    end if
-
-    ! RUNES executes serially (no OpenMP loop over column blocks): unmodified
-    ! SOCRATES 25.11 sources declare implicit-SAVE locals (ierr = i_normal in
-    ! interface_core, radiance_calc, and quicksort) and share ereport_mod state,
-    ! which would race if multiple threads executed runes concurrently.
-    has_any_cloud = .false.
-    if (use_mcica) then
-      has_any_cloud = any(cloud_frac > 0.001_c_double .and. (liq_frac + ice_frac) > 0.0_c_double)
-    end if
-
-    if (.not. use_clouds) then
-      call invoke_runes(h, np, nl, diag, i_source, is_sw, &
-        p_layer, t_layer, p_level, t_level, mass, density, layer_heat_capacity, &
-        gas_mmr, int(n_gas_ids), albedo_dir, albedo_diff, ip_cloud_off, &
-        t_ground = t_ground, cos_zenith_angle = cos_zenith_angle, solar_irrad = solar_irrad)
-    else if (use_mcica .and. has_any_cloud) then
-      allocate(f_rand_seed(np))
-      do l = 1, np
-        f_rand_seed(l) = int(rand_seed(l))
-      end do
-      call invoke_runes(h, np, nl, diag, i_source, is_sw, &
-        p_layer, t_layer, p_level, t_level, mass, density, layer_heat_capacity, &
-        gas_mmr, int(n_gas_ids), albedo_dir, albedo_diff, i_cloud_repr, &
-        t_ground = t_ground, cos_zenith_angle = cos_zenith_angle, solar_irrad = solar_irrad, &
-        i_overlap = i_overlap, i_inhom = i_inhom, i_st_water = i_st_water, &
-        i_st_ice = i_st_ice, i_drop_re = ip_re_external, &
-        cloud_vertical_decorr = real(cloud_vertical_decorr, RealExt), &
-        rand_seed = f_rand_seed, &
-        cloud_frac = cloud_frac, liq_frac = liq_frac, ice_frac = ice_frac, &
-        liq_mmr = liq_mmr, ice_mmr = ice_mmr, liq_dim = liq_dim, ice_dim = ice_dim, &
-        mcica_data = slots(h)%mcica)
-      deallocate(f_rand_seed)
-    else
-      ! Either homogeneous clouds, or McICA with zero active cloud anywhere
-      ! (avoids SOCRATES cloud_gen returning at k_top == 0 with uninitialized
-      ! cld%n_subcol_cld).
-      call invoke_runes(h, np, nl, diag, i_source, is_sw, &
-        p_layer, t_layer, p_level, t_level, mass, density, layer_heat_capacity, &
-        gas_mmr, int(n_gas_ids), albedo_dir, albedo_diff, i_cloud_repr, &
-        t_ground = t_ground, cos_zenith_angle = cos_zenith_angle, solar_irrad = solar_irrad, &
-        i_overlap = i_overlap, i_inhom = ip_homogeneous, i_st_water = i_st_water, &
-        i_st_ice = i_st_ice, i_drop_re = ip_re_external, &
-        cloud_vertical_decorr = real(cloud_vertical_decorr, RealExt), &
-        cloud_frac = cloud_frac, liq_frac = liq_frac, ice_frac = ice_frac, &
-        liq_mmr = liq_mmr, ice_mmr = ice_mmr, liq_dim = liq_dim, ice_dim = ice_dim)
-    end if
+    ! SOCRATES has no OpenMP of its own: the host model loops over blocks of
+    ! columns, as the Unified Model does over segments. The blocks are fixed, so
+    ! the results do not depend on the threads, bit for bit. They depend on the
+    ! blocks by round-off: which columns share a call decides the last digits.
+    ! See VENDORED.md for what the threads share.
+    n_block = (np + BLOCK_COLUMNS - 1) / BLOCK_COLUMNS
+    !$omp parallel do schedule(dynamic, 1) default(shared) private(ib)
+    do ib = 1, n_block
+      call run_block((ib - 1) * BLOCK_COLUMNS + 1, min(ib * BLOCK_COLUMNS, np))
+    end do
+    !$omp end parallel do
 
     if (check_ereport(status, message, message_len)) then
       deallocate(layer_heat_capacity)
@@ -755,6 +707,70 @@ contains
 
     deallocate(layer_heat_capacity)
     call clear_message(message, message_len)
+
+  contains
+
+    ! Columns l1 to l2, with every work array its own.
+    subroutine run_block(l1, l2)
+      integer, intent(in) :: l1, l2
+      type(StrDiag) :: diag
+      integer :: n
+      logical :: has_any_cloud
+      real(RealExt), allocatable :: tg(:), mu(:), sun(:)
+
+      n = l2 - l1 + 1
+      if (present(t_ground)) tg = t_ground(l1:l2)
+      if (present(cos_zenith_angle)) mu = cos_zenith_angle(l1:l2)
+      if (present(solar_irrad)) sun = solar_irrad(l1:l2)
+      diag%flux_up(1:, 0:) => flux_up(l1:l2, :)
+      diag%flux_down(1:, 0:) => flux_down(l1:l2, :)
+      diag%heating_rate(1:, 1:) => heating_rate(l1:l2, :)
+      diag%flux_up_clear(1:, 0:) => flux_up_clear(l1:l2, :)
+      diag%flux_down_clear(1:, 0:) => flux_down_clear(l1:l2, :)
+      if (is_sw .and. present(flux_direct)) diag%flux_direct(1:, 0:) => flux_direct(l1:l2, :)
+      if (l_band_fluxes /= 0_c_int32_t) then
+        diag%flux_up_band(1:, 0:, 1:) => flux_up_band(l1:l2, :, :)
+        diag%flux_down_band(1:, 0:, 1:) => flux_down_band(l1:l2, :, :)
+        if (is_sw .and. present(flux_direct_band)) diag%flux_direct_band(1:, 0:, 1:) => flux_direct_band(l1:l2, :, :)
+      end if
+      ! McICA with no active cloud in the block runs as homogeneous cloud:
+      ! SOCRATES's cloud_gen returns at k_top == 0 with cld%n_subcol_cld unset.
+      has_any_cloud = .false.
+      if (use_mcica) has_any_cloud = any(cloud_frac(l1:l2, :) > 0.001_c_double .and. &
+        (liq_frac(l1:l2, :) + ice_frac(l1:l2, :)) > 0.0_c_double)
+
+      if (.not. use_clouds) then
+        call invoke_runes(h, n, nl, diag, i_source, is_sw, &
+          p_layer(l1:l2, :), t_layer(l1:l2, :), p_level(l1:l2, :), t_level(l1:l2, :), mass(l1:l2, :), &
+          density(l1:l2, :), layer_heat_capacity(l1:l2, :), gas_mmr(l1:l2, :, :), int(n_gas_ids), &
+          albedo_dir(l1:l2, :), albedo_diff(l1:l2, :), ip_cloud_off, &
+          t_ground = tg, cos_zenith_angle = mu, solar_irrad = sun)
+      else if (use_mcica .and. has_any_cloud) then
+        call invoke_runes(h, n, nl, diag, i_source, is_sw, &
+          p_layer(l1:l2, :), t_layer(l1:l2, :), p_level(l1:l2, :), t_level(l1:l2, :), mass(l1:l2, :), &
+          density(l1:l2, :), layer_heat_capacity(l1:l2, :), gas_mmr(l1:l2, :, :), int(n_gas_ids), &
+          albedo_dir(l1:l2, :), albedo_diff(l1:l2, :), i_cloud_repr, &
+          t_ground = tg, cos_zenith_angle = mu, solar_irrad = sun, &
+          i_overlap = i_overlap, i_inhom = i_inhom, i_st_water = i_st_water, &
+          i_st_ice = i_st_ice, i_drop_re = ip_re_external, &
+          cloud_vertical_decorr = real(cloud_vertical_decorr, RealExt), rand_seed = int(rand_seed(l1:l2)), &
+          cloud_frac = cloud_frac(l1:l2, :), liq_frac = liq_frac(l1:l2, :), ice_frac = ice_frac(l1:l2, :), &
+          liq_mmr = liq_mmr(l1:l2, :), ice_mmr = ice_mmr(l1:l2, :), liq_dim = liq_dim(l1:l2, :), &
+          ice_dim = ice_dim(l1:l2, :), mcica_data = slots(h)%mcica)
+      else
+        call invoke_runes(h, n, nl, diag, i_source, is_sw, &
+          p_layer(l1:l2, :), t_layer(l1:l2, :), p_level(l1:l2, :), t_level(l1:l2, :), mass(l1:l2, :), &
+          density(l1:l2, :), layer_heat_capacity(l1:l2, :), gas_mmr(l1:l2, :, :), int(n_gas_ids), &
+          albedo_dir(l1:l2, :), albedo_diff(l1:l2, :), i_cloud_repr, &
+          t_ground = tg, cos_zenith_angle = mu, solar_irrad = sun, &
+          i_overlap = i_overlap, i_inhom = ip_homogeneous, i_st_water = i_st_water, &
+          i_st_ice = i_st_ice, i_drop_re = ip_re_external, &
+          cloud_vertical_decorr = real(cloud_vertical_decorr, RealExt), &
+          cloud_frac = cloud_frac(l1:l2, :), liq_frac = liq_frac(l1:l2, :), ice_frac = ice_frac(l1:l2, :), &
+          liq_mmr = liq_mmr(l1:l2, :), ice_mmr = ice_mmr(l1:l2, :), liq_dim = liq_dim(l1:l2, :), &
+          ice_dim = ice_dim(l1:l2, :))
+      end if
+    end subroutine run_block
   end subroutine call_runes
 
   subroutine socrates_longwave(handle, n_profile, n_layer, n_band, n_gas_ids, &

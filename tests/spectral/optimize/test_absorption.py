@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from scripts.spectral.cork.build import add_cia, kappa_call_args, nu_grid, resolve_data
-from scripts.spectral.data import lbl, mtckd
+from climt.lbl import kernel, mtckd
 from scripts.spectral.data.kappa import kappa_grid
 from scripts.spectral.optimize import absorption
 from scripts.spectral.optimize.absorption import resolve_recipe
@@ -184,12 +184,12 @@ def count(monkeypatch):
     """How many columns have been computed: one call of the line-by-line
     engine per layer and gas with lines."""
     n = [0]
-    real = lbl.absorption
+    real = kernel.absorption
 
     def counted(*a, **kw):
         n[0] += 1
         return real(*a, **kw)
-    monkeypatch.setattr(lbl, "absorption", counted)
+    monkeypatch.setattr(kernel, "absorption", counted)
 
     def columns():
         assert n[0] % 6 == 0

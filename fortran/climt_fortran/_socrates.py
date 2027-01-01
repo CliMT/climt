@@ -24,17 +24,12 @@ Each call dispatches to a cached numba kernel with the GIL released; the first
 call in a process with a cold numba cache compiles its kernel and announces it
 on stderr.
 
-OpenMP and thread safety: ``longwave`` and ``shortwave`` run SOCRATES's
-``runes`` subroutine **serially** regardless of ``set_num_threads()``. An audit
-of the unmodified vendored SOCRATES 25.11 sources (``_lib/socrates/VENDORED.md``)
-found declaration-initialised local variables (``ierr = i_normal`` in
-``interface_core`` routines, ``radiance_calc.F90``, and ``quicksort.F90``),
-which carry Fortran's implicit ``SAVE`` attribute (shared static storage) and
-are read and written across the call chain, alongside shared module state in
-``ereport_mod``. Running disjoint column blocks on multiple OpenMP threads
-would race on ``ierr`` and error reporting. ``set_num_threads`` and
-``get_max_threads`` are retained for API uniformity with RRTMG. This module is
-not thread-safe: do not call it from two Python threads at once.
+OpenMP: ``longwave`` and ``shortwave`` pass the columns to SOCRATES's ``runes``
+in blocks of 32, on ``get_max_threads()`` threads (``OMP_NUM_THREADS``, or
+``set_num_threads``). The results do not depend on the number of threads. What
+the threads share is listed in ``_lib/socrates/VENDORED.md``. Do not call this
+module from two Python threads at once: each call clears and then reads the one
+error record.
 """
 
 import operator
@@ -295,7 +290,7 @@ def spectrum_info(handle: int) -> SpectrumInfo:
 
 
 def set_num_threads(num_threads: int) -> None:
-    """Set the OpenMP thread count (retained for API uniformity; RUNES runs serially)."""
+    """Set the number of OpenMP threads that share the blocks of columns."""
     n = _int32(num_threads, "num_threads")
     if n < 1:
         raise ValueError("num_threads must be >= 1, got %d" % n)

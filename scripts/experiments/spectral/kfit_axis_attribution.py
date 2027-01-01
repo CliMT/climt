@@ -38,7 +38,7 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import earth_kfit_ladder as L  # noqa: E402
-from scripts.spectral.data import continua  # noqa: E402
+from climt.lbl import continua  # noqa: E402
 from scripts.spectral.data.kappa import mass_fractions  # noqa: E402
 
 FINE = dict(T=np.arange(130.0, 311.0, 20.0), p=10.0 ** np.arange(2.0, 5.26, 0.25))

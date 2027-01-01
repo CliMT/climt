@@ -45,6 +45,13 @@ from __future__ import annotations
 import numba as nb
 import numpy as np
 
+CITATIONS = [
+    "J. Humlicek, Optimized computation of the Voigt and complex probability "
+    "functions, J. Quant. Spectrosc. Radiat. Transfer 27, 437-444 (1982)",
+    "M.Y. Perrin and J.M. Hartmann, Temperature-dependent measurements and modeling of "
+    "absorption by CO2-N2 mixtures in the far line-wings of the 4.3 um CO2 band, "
+    "J. Quant. Spectrosc. Radiat. Transfer 42, 311-317 (1989)",
+]
 SQRT_LN2 = float(np.sqrt(np.log(2.0)))
 RSQRT_PI = float(1.0 / np.sqrt(np.pi))
 N_CHUNK = 256

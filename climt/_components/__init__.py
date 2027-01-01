@@ -14,6 +14,7 @@ from .instellation import Instellation
 from .kepler_instellation import KeplerInstellation
 from .land_ice import LandIce, LandIceSurface
 from .land_mask import LandMask
+from .lbl import LineByLineLongwaveRadiation
 from .monthly_albedo import MonthlyAlbedo
 from .cork import CorkLongwaveRadiation, CorkShortwaveRadiation
 from .cloud_optics import CorkCloudOptics
@@ -72,6 +73,7 @@ __all__ = (
     CorkLongwaveRadiation,
     CorkShortwaveRadiation,
     CorkCloudOptics,
+    LineByLineLongwaveRadiation,
     SecondBEST,
     SeaIce,
     ThicknessDistributionSeaIce,

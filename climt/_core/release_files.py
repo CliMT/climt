@@ -7,7 +7,6 @@ a complete, verified one.
 from __future__ import annotations
 
 import hashlib
-import lzma
 import os
 from pathlib import Path
 import tempfile
@@ -50,6 +49,8 @@ def fetch_release_file(filename: str, url: str, sha256: str, cache: Path,
     dest = cache / filename
     if dest.is_file():
         return dest
+
+    import lzma  # not at the top: Pyodide's standard library lacks it
 
     cache.mkdir(parents=True, exist_ok=True)
     tmp_path: Path | None = None

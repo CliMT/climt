@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "climt"
-version = "0.31.0"
+version = "1.0.0"
 description = "CliMT is a Toolkit for building Earth system models in Python."
 readme = "README.rst"
 requires-python = ">=3.11"
@@ -19,6 +19,9 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
     "numpy>=1.16.0",
@@ -27,12 +30,14 @@ dependencies = [
     "xarray>=0.8.0",
     "sympl>=0.5.2",
     "importlib_resources",
-    'climt-fortran>=2,<3; sys_platform != "emscripten"',
+    'climt-fortran>=2.2,<3; sys_platform != "emscripten"',
 ]
 
 [project.optional-dependencies]
 numba = ["numba>=0.59.0"]
 jax = ["jax>=0.10.1", "jaxlib>=0.10.1"]
+# climt.lbl, the line-by-line code; netCDF4 reads the MT_CKD file.
+lbl = ["numba>=0.59.0", "hitran-api==1.3.0.0", "netCDF4"]
 io = ["zarr>=2.16", "pyarrow>=14", "xarray>=2023.1"]
 # Development env (scripts/bootstrap_dev_env.sh installs climt[dev]): tests,
 # the JAX stack, and the spectral builder's deps (hitran-api = PyPI hapi).
@@ -88,6 +93,7 @@ climt = [
     "_data/cork/correlated_k/*.nc",
     "_data/cork/correlated_k/*.npz",
     "_data/land_mask/*.nc",
+    "_data/lbl/*.npz",
     "_data/data_ocean/*.nc",
     "_data/topography/*.nc",
     "_data/cork/parmentier/*.npz",

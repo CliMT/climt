@@ -29,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..data.lines import check_source
+from climt.lbl.lines import check_source
 from ..recipe import check_keys, check_shared, read
 
 # SOCRATES gas type ids (gas_list_pcf.F90 ip_*) and molar weights in g mol-1

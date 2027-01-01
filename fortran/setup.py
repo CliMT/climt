@@ -26,7 +26,7 @@ with open(os.path.join(HERE, "README.rst")) as readme_file:
 
 metadata = dict(
     name="climt-fortran",
-    version="2.0.0",
+    version="2.2.0",
     description="Compiled Fortran extensions for climt",
     long_description=readme,
     long_description_content_type="text/x-rst",
@@ -36,6 +36,18 @@ metadata = dict(
     packages=["climt_fortran"],
     python_requires=">=3.11",
     license="BSD license",
+    # The licences of the Fortran ask for their text with the compiled code too, so
+    # these go into every wheel. Give each its own file name: setuptools before 77
+    # puts them all into one directory. LICENSE-CLIMT is a copy of ../LICENSE.
+    license_files=[
+        "LICENSE-CLIMT",
+        "_lib/rrtmg_lw/LICENSE-RRTMG_LW",
+        "_lib/rrtmg_lw/LICENSE-MERSENNE-TWISTER",
+        "_lib/rrtmg_sw/LICENSE-RRTMG_SW",
+        "_lib/ysu/LICENSE",
+        "_lib/ysu/LICENSE-APACHE-2.0",
+        "_lib/socrates/COPYRIGHT.txt",
+    ],
     zip_safe=False,
     keywords="climt",
 )
@@ -102,7 +114,8 @@ def compiled_build():
         # Each entry builds climt_fortran._<name>_cffi. cffi wraps the
         # build_ext below, so _lib is still built first.
         cffi_modules=["_cffi_build.py:emanuel_ffi", "_cffi_build.py:rrtmg_lw_ffi",
-                      "_cffi_build.py:rrtmg_sw_ffi", "_cffi_build.py:socrates_ffi"],
+                      "_cffi_build.py:rrtmg_sw_ffi", "_cffi_build.py:socrates_ffi",
+                      "_cffi_build.py:ysu_ffi"],
         cmdclass={
             "build_ext": climt_build_ext,
             "bdist_wheel": climt_bdist_wheel,

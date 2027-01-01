@@ -7,83 +7,61 @@ climt
     :target: https://pypi.python.org/pypi/climt
     :alt: PyPI
 
-.. image:: https://img.shields.io/travis/climt/climt.svg
-    :target: https://travis-ci.org/climt/climt
-    :alt: Continuous Integration
-
-.. image:: https://ci.appveyor.com/api/projects/status/h9ayx22cxyfwh5rh?svg=true
-    :target: https://ci.appveyor.com/project/JoyMonteiro/climt
-    :alt: Continuous Integration
-
-.. image:: https://img.shields.io/codecov/c/github/climt/climt.svg
-    :target: https://travis-ci.org/climt/climt
-    :alt: Coverage
-
-.. image:: https://readthedocs.org/projects/climt/badge/
-    :target: https://climt.readthedocs.io/en/latest/?badge=latest
-    :alt: Documentation Status
-
 .. image:: https://zenodo.org/badge/74854230.svg
     :target: https://zenodo.org/badge/latestdoi/74854230
     :alt: Zenodo DOI
 
 
-.. image:: ./docs/climt_logo.jpg
+.. image:: https://raw.githubusercontent.com/CliMT/climt/develop/docs/climt_logo.jpg
     :height: 512px
     :width: 512px
     :align: center
 
-**climt** is a Toolkit for building Earth system models in Python. climt stands for *Climate Modelling
-and Diagnostics Toolkit* -- it is meant both for creating models and for generating diagnostics
-(radiative fluxes for an atmospheric column, for example). However, since it might eventually
-include model components for purposes other than climate modelling (local area models, large-eddy
-simulation), we prefer to keep the abbreviation un-expanded!
+**climt** is a toolkit for building Earth system models in Python. climt stands for *Climate Modelling
+and Diagnostics Toolkit*: it is meant both for creating models and for generating diagnostics
+(radiative fluxes for an atmospheric column, for example).
 
-climt hopes to enable researchers to easily perform online analysis and make
-modifications to existing models by increasing the ease with which models
-can be understood and modified. It also enables educators to write
-accessible models that serve as an entry point for students into Earth
-system modeling, while also containing state-of-the-art components.
+climt hopes to enable researchers to easily perform online analysis and make modifications to existing
+models by increasing the ease with which models can be understood and modified. It also enables
+educators to write accessible models that serve as an entry point for students into Earth system
+modeling, while also containing state-of-the-art components.
 
-Initially climt contains only components for the atmosphere, and does not yet
-include a coupler. But there are plans to extend climt to a fully coupled Earth
-system model in the future. The toolkit is also written in such a way that it
-could enable the development of non-climate models (e.g. weather prediction,
-large-eddy simulation). To do so requires only that the prognostic and
-diagnostic schemes are wrapped into the correct Python-accessible interface.
+climt has components for radiation, convection, clouds, boundary layers, land, ocean, sea ice and ice
+sheets, and a coupler that lets the air and the surfaces exchange the same heat and water. They run as
+single columns or, with a dynamical core, as global models, of Earth and of other planets. Many also
+run compiled, with numba or JAX.
 
-climt builds on sympl_, which provides the base classes and  array and constants handling
-functionality. Thanks to sympl_ and Pint_, climt is also a fully units aware model. It is
-useful to know how sympl_ works to use climt better. Read more about sympl_ at
-https://sympl.readthedocs.io.
+climt builds on sympl_, which provides the base classes and the handling of arrays and constants.
+Thanks to sympl_ and Pint_, climt is also fully units aware. It is useful to know how sympl_ works to
+use climt better. Read more about sympl_ at https://sympl.readthedocs.io.
 
 * Free software: BSD license
-* Documentation: https://climt.readthedocs.io.
+* Documentation: https://climt.github.io/climt/
 
 Installation
--------------
+------------
 
-Note - The GFS dynamical core has been made into a seperate package called 
-gfs_dynamical_core_ for ease of maintenance. If you need the dynamical core, 
-please install this package from source or directly using pip. Doing this will
-automatically install climt as well.
-
-    pip install gfs_dynamical_core
-
-climt can be installed directly from the python package index using pip.
+climt needs Python 3.11 or newer::
 
     pip install climt
 
-should work on most systems. From version 0.9.2 onwards, this command will
-install binary wheels, eliminating the requirement of a compiler on your
-system.
+climt itself is pure Python. The Fortran-backed components (RRTMG, SOCRATES and the Fortran Emanuel
+convection scheme) come from the companion package ``climt-fortran``, which pip installs
+automatically. It has binaries for Python 3.11 to 3.15, on Linux (x86_64) and macOS 15 or newer
+(Apple silicon); elsewhere those components are missing unless you build ``climt-fortran`` from source.
+Run ``climt.list_components()`` to see which components are available on your system.
 
-climt itself is pure Python; the Fortran-backed components (RRTMG and the Fortran
-Emanuel convection scheme) come from the companion package ``climt-fortran``, which pip
-installs automatically. Run ``climt.list_components()`` to see which components are available
-on your system.
+Optional parts::
 
-Detailed instructions for Mac and Linux systems are available in the `documentation`_.
+    pip install "climt[numba]"   # fast Python components
+    pip install "climt[jax]"     # compiled, differentiable models
+    pip install "climt[io]"      # output to zarr and parquet, restarts
+    pip install "climt[lbl]"     # line-by-line radiation
+
+The dynamical core for global models is a separate package, gfs_dynamical_core_ (0.3.6 or
+newer). Its page says how to install it.
+
+See the documentation_ for more.
 
 Features
 --------
@@ -113,6 +91,6 @@ This package was created with Cookiecutter_ and the `audreyr/cookiecutter-pypack
 .. _sympl: https://github.com/mcgibbon/sympl
 .. _Pint: https://pint.readthedocs.io
 .. _xarray: http://xarray.pydata.org
-.. _documentation: http://climt.readthedocs.io/en/latest/installation.html
-.. _gfs_dynamical_core: https://github.com/Ai33L/gfs_dynamical_core
+.. _documentation: https://climt.github.io/climt/
+.. _gfs_dynamical_core: https://github.com/CliMT/gfs_dynamical_core
 

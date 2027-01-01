@@ -1,0 +1,13 @@
+RRTMG_LW, from the headers of its sources:
+
+Copyright 2002-2009, Atmospheric & Environmental Research, Inc. (AER).
+This software may be used, copied, or redistributed as long as it is
+not sold and this copyright notice is reproduced on each copy made.
+This model is provided as is without any express or implied warranties.
+
+and mcica_subcol_gen_lw.f90:
+
+Copyright 2006-2009, Atmospheric & Environmental Research, Inc. (AER).
+This software may be used, copied, or redistributed as long as it is
+not sold and this copyright notice is reproduced on each copy made.
+This model is provided as is without any express or implied warranties.
