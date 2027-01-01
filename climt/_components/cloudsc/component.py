@@ -47,8 +47,8 @@ class CloudSC(Stepper):
     and cooled then has a third less ice.
 
     **Land and sea.** Cells with ``area_type == "land"`` get ``rain_threshold_land`` and ``droplets_land``. All others get
-    the values for sea, ice sheets (``land_ice``) and sea ice too, as in ``SundqvistCondensation``. With the values for sea rain forms
-    more easily: 200 random columns gave 4 % more precipitation in 10 minutes than with those for land.
+    the values for sea, ice sheets (``land_ice``) and sea ice too, as in ``SundqvistCondensation(use_land_u00=True)``. Rain
+    forms more easily with them: 200 random columns gave 4 % more precipitation in 10 minutes than with those for land.
 
     **Cover.** Cloud in a layer without cover becomes vapour at the start of the step, with its heat. That is what happens to
     ice that falls into clear air, to cloud that transport carries there without its cover, and to what
@@ -72,7 +72,7 @@ class CloudSC(Stepper):
         least_condensate: kg/kg, below which condensate counts as none.
 
     The defaults are ECMWF's. It keeps the planet it was built on, and raises ``ValueError`` if that planet's condensible is
-    not water.
+    not water, or if its surface pressure is so low that ice does not melt.
     """
 
     has_jax_kernel = True
