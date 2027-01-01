@@ -8,8 +8,13 @@ Unreleased
 * **Fixed** — The builder of CORK tables no longer makes the absorption between lines too high (climt issue 299).
   It computed the wings of lines every 20 points, 2 cm^-1 at the recipes' spacing of 0.1 cm^-1, and interpolated; now
   at most 0.2 cm^-1 apart. In two clear Earth columns the old distance lowered the outgoing longwave by 0.5 and
-  0.9 W m^-2. Files built for SOCRATES do not change. **The shipped tables are not rebuilt yet** and keep the error;
-  a table built from a shipped recipe now differs from the shipped one.
+  0.9 W m^-2. Files built for SOCRATES do not change.
+* **Changed** — The CORK tables of Earth, Mars, Titan and TRAPPIST-1e are rebuilt with this, so **every result with
+  them moves**. In clear Earth columns the outgoing longwave rises by 0.5 to 0.8 W m^-2 and the sunlight at the ground
+  by up to 0.4. Against line-by-line on two columns the outgoing longwave of ``earth_lw`` errs by at most 0.5 W m^-2
+  (it was 1.1). The 8 g-point tables of TRAPPIST-1e have larger errors of their own, which the old fault partly hid: 3.7
+  (Hab1, it was 3.1) and 4.8 W m^-2 (Hab2, 4.6). Mars and Titan change by less than 0.1. ``earth_high_res_lw``, which
+  is downloaded, is **not replaced yet**.
 * **Changed** — ``SecondBEST``'s soil has a water budget: rain wets it and evaporation dries it. Before, its water
   changed by freezing and melting only, so no dry spell could dry the soil. ``SecondBEST()`` now reads
   ``convective_precipitation_rate`` and ``stratiform_precipitation_rate`` and reports ``runoff_rate`` and the new
