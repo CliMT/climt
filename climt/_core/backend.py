@@ -29,6 +29,14 @@ def jit_compile(func=None, backend=np, **kwargs):
     return func
 
 
+def jitable(func):
+    """``func`` as it is when Python calls it, on arrays too; compiled functions may call it as well."""
+    if not HAS_NUMBA:
+        return func
+    from numba.extending import register_jitable
+    return register_jitable(func)
+
+
 def _renamed(func, name):
     """A copy of ``func`` under another name.
 
