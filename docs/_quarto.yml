@@ -82,6 +82,7 @@ website:
             - user-guide/emanuel_convection.qmd
             - user-guide/rain_earth_titan.qmd
             - user-guide/cloud_physics.qmd
+            - user-guide/cloudsc.qmd
             - user-guide/dry_convective_adjustment.qmd
             - user-guide/simple_boundary_layer.qmd
             - user-guide/stable_boundary_layer.qmd
@@ -189,6 +190,7 @@ quartodoc:
         - DryConvectiveAdjustment
         - GridScaleCondensation
         - BulkMicrophysics
+        - CloudSC
     - title: "Surface & ice"
       contents:
         - SlabSurface

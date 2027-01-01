@@ -5,6 +5,12 @@ History
 Unreleased
 ----------
 
+* **Added** — ``CloudSC``, a port of ECMWF's cloud scheme CLOUDSC: a ``Stepper`` that carries cloud liquid, cloud
+  ice, rain, snow and a cloud cover, for water on Earth, with NumPy and JAX. With ECMWF's constants it gives the
+  numbers of ECMWF's code to round-off. Water closes; heat, with the heat of fusion of ice and snow, changes by that
+  of the snow that lands. It is not a default anywhere. Snow in the air is the new quantity
+  ``mass_fraction_of_snow_in_air``. Register the cover as a tracer beside the four species; ``CloudSC`` warns if
+  cloud is registered without it. The scheme is under the Apache Licence 2.0, which comes with climt.
 * **Changed** — ``SecondBEST``'s soil has a water budget: rain wets it and evaporation dries it. Before, its water
   changed by freezing and melting only, so no dry spell could dry the soil. ``SecondBEST()`` now reads
   ``convective_precipitation_rate`` and ``stratiform_precipitation_rate`` and reports ``runoff_rate`` and the new

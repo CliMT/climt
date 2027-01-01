@@ -188,7 +188,7 @@ What this component leaves out, and what that is worth on Earth:
   freezes.
 - **A cloud fraction.** A layer is all cloud or none. That suits thin layers and
   small areas. For the wide cells of a global model there is
-  `SundqvistCondensation`.
+  `SundqvistCondensation`, and on Earth [`CloudSC`](cloudsc.qmd), which has ice too.
 - **The heat of the rain.** Rain arrives colder than the air at the ground. For
   10 mm a day and 10 K that is 5 W/m², beside 290 W/m² of latent heat.
 - **The work of its weight.** Falling at a steady speed, rain warms the air by
