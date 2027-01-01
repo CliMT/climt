@@ -113,7 +113,7 @@ def test_has_jax_kernel_flags():
                        "SurfaceLayerDiagnostics", "SurfaceLayerDrag",
                        "CodronOcean", "SimCloud", "KeplerInstellation",
                        "LagrangianPressureTendency", "CorkCloudOptics", "BucketHydrology",
-                       "DataOcean", "LandIce", "ConstantDrag", "BulkMicrophysics",
+                       "DataOcean", "LandIce", "ConstantDrag", "BulkMicrophysics", "CloudSC",
                        "SecondBEST", "SoilProperties", "BareSoilAlbedo"}
 
 
