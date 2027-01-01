@@ -2,7 +2,7 @@
 title: "Clouds with ice: ECMWF's scheme"
 ---
 
-`CloudSC` is a port of CLOUDSC, the cloud scheme of ECMWF's weather forecasts. It is a
+`TiedtkeForbesClouds` is a port of CLOUDSC, the cloud scheme of ECMWF's weather forecasts. It is a
 `Stepper` that carries cloud liquid, cloud ice, rain, snow and a cloud cover from step to
 step. It is for water on Earth only, because many of its numbers are fits for water in
 Earth's air; it refuses any other condensible. No model of climt uses it unless you put it
@@ -27,7 +27,7 @@ for name in ("cloud_liquid_water_mixing_ratio", "cloud_ice_mixing_ratio",
     register_tracer(name, "kg/kg")
 register_tracer("cloud_area_fraction_in_atmosphere_layer", "dimensionless")
 
-boundary_layer, clouds = climt.StableBoundaryLayer(surface_fluxes="external"), climt.CloudSC()
+boundary_layer, clouds = climt.StableBoundaryLayer(surface_fluxes="external"), climt.TiedtkeForbesClouds()
 state = climt.get_default_state([boundary_layer, clouds], grid_state=climt.get_grid(nx=1, ny=1, nz=30))
 p = state["air_pressure"].values
 temperature = np.maximum(268 * (p / 1e5)**0.19, 210)
@@ -99,7 +99,7 @@ water per day that falls as snow.
 ## What the state must hold
 
 - **Changes by radiation and dynamics, once.** Apply each of them to temperature and
-  humidity before or after `CloudSC`, not twice.
+  humidity before or after `TiedtkeForbesClouds`, not twice.
 - **How fast saturation changes.** `lagrangian_tendency_of_air_pressure` comes from
   `climt.LagrangianPressureTendency`, which computes it from the winds.
   `air_temperature_tendency_from_longwave` and `air_temperature_tendency_from_shortwave`
@@ -109,15 +109,15 @@ water per day that falls as snow.
 - **The cover, wherever the cloud goes.** Cloud that arrives in a layer without cover
   becomes vapour at the next step. So register the cover as a tracer beside the four
   species, as in the example, before you build the components that move tracers. A
-  component that was built earlier raises an error, and `CloudSC` warns if it finds cloud
+  component that was built earlier raises an error, and `TiedtkeForbesClouds` warns if it finds cloud
   liquid or ice registered without the cover.
 - **Land.** Cells with `area_type == "land"` get more droplets and a higher threshold for
   rain. All others count as sea, also ice sheets (`land_ice`) and sea ice.
 
 What the cover is worth, for one day in a column over water at 288 K that cools by 2 K a
-day (`scripts/experiments/cloudsc/column_over_water.py`):
+day (`scripts/experiments/tiedtke_forbes/column_over_water.py`):
 
-| | Cover carried | Cloud lost, g m⁻² | Liquid, daily mean, g m⁻² | Rain of `CloudSC`, kg m⁻² |
+| | Cover carried | Cloud lost, g m⁻² | Liquid, daily mean, g m⁻² | Rain of `TiedtkeForbesClouds`, kg m⁻² |
 |---|---|---|---|---|
 | boundary layer, cloud at 600 to 850 hPa | yes | 0 | 339 | 1.03 |
 | | no | 8 | 338 | 1.03 |
@@ -131,13 +131,13 @@ cloud it leaves values outside 0 to 1 (from −0.13 to 1.2 in the test below), a
 transport does for every field with sharp edges, and the scheme counts them as 0 and 1. In
 6 h of a cloudy region in a wind of 25 m s⁻¹, 21 g m⁻² of cloud arrived without cover, and
 350 g m⁻² when the cover was not registered
-(`scripts/experiments/cloudsc/cover_in_spectral_core.py`).
+(`scripts/experiments/tiedtke_forbes/cover_in_spectral_core.py`).
 
 ## Length of the step
 
 A column is lifted for 12 h at up to 0.15 Pa s⁻¹ and then left alone for 12 h; 50 layers,
 surface at 288 K. Liquid and ice are means over the lifting
-(`scripts/experiments/cloudsc/lifted_column.py`).
+(`scripts/experiments/tiedtke_forbes/lifted_column.py`).
 
 | | On the ground, kg m⁻² | Liquid, g m⁻² | Ice, g m⁻² |
 |---|---|---|---|
@@ -151,7 +151,7 @@ surface at 288 K. Liquid and ice are means over the lifting
 The precipitation hardly depends on the step; the split between supercooled liquid and ice
 does.
 
-**Steps below 300 s need `CloudSC(least_condensate=1e-13)`.** New cloud in clear air grows
+**Steps below 300 s need `TiedtkeForbesClouds(least_condensate=1e-13)`.** New cloud in clear air grows
 as the square of the step, and the scheme drops what is below 10⁻⁸ kg/kg. With steps of
 60 s the first cloud of this column came after 6.5 h, and after 2.9 h with the lower limit;
 with steps of 600 s it comes after 2.8 h.
@@ -163,18 +163,18 @@ The two schemes do not give the same precipitation. In the column above, with st
 
 | | On the ground, kg m⁻² | of it snow | Liquid, g m⁻² | Ice, g m⁻² |
 |---|---|---|---|---|
-| surface at 288 K, `CloudSC` | 1.81 | 0.00 | 21 | 65 |
+| surface at 288 K, `TiedtkeForbesClouds` | 1.81 | 0.00 | 21 | 65 |
 | `SundqvistCondensation` | 0.95 | 0.34 | 48 | 35 |
-| surface at 262 K, `CloudSC` | 0.15 | 0.15 | 0 | 20 |
+| surface at 262 K, `TiedtkeForbesClouds` | 0.15 | 0.15 | 0 | 20 |
 | `SundqvistCondensation` | 0.02 | 0.02 | 3 | 25 |
 
 Most of the difference is evaporation below the cloud. At 288 K it takes 0.63 kg m⁻² from
-Sundqvist's precipitation and 0.12 from that of `CloudSC`. At 262 K it is nearly all of it:
+Sundqvist's precipitation and 0.12 from that of `TiedtkeForbesClouds`. At 262 K it is nearly all of it:
 without evaporation the two schemes are 1 % apart. The rest, at 288 K, is vapour that
 Sundqvist's scheme does not condense with its default closure.
 
 With its own options (`closure`, `use_rain_evaporation`) Sundqvist's scheme ranges from
-0.95 to 2.14 kg m⁻² at 288 K and from 0.02 to 0.26 at 262 K, and `CloudSC` lies inside both
+0.95 to 2.14 kg m⁻² at 288 K and from 0.02 to 0.26 at 262 K, and `TiedtkeForbesClouds` lies inside both
 ranges. This comparison does not say which of the two is closer to nature.
 Sundqvist's scheme also does not melt snow, so 0.34 kg m⁻² of it lands on a surface at
 288 K.
@@ -186,7 +186,7 @@ ECMWF publishes the scheme in Python too, as
 and saturation curves, the port differs from that code by at most 7 × 10⁻¹⁴ K, 3 × 10⁻¹⁷
 kg/kg of water and 7 × 10⁻¹⁴ of cover, in ten of ECMWF's own columns and 80 random ones at
 steps of 60 s to 2 h, with NumPy and with JAX. Each process and each input is tested too:
-without it the difference is larger than the tests allow. `CloudSC` itself uses climt's
+without it the difference is larger than the tests allow. `TiedtkeForbesClouds` itself uses climt's
 constants and climt's saturation curves (Huang 2018). In the lifted column that changes the
 precipitation by 1 %.
 
@@ -211,14 +211,14 @@ Three things differ from ECMWF's model:
 ## Time
 
 A step with 30 layers takes 13 ms for one column and 45 ms for 2048 with NumPy, and 0.3 ms
-and 26 ms with JAX, on a laptop (`scripts/experiments/cloudsc/timing.py`).
+and 26 ms with JAX, on a laptop (`scripts/experiments/tiedtke_forbes/timing.py`).
 
 ## Licence
 
-`kernel.py` and `params.py` in `climt/_components/cloudsc` derive from ECMWF's
+`kernel.py` and `params.py` in `climt/_components/tiedtke_forbes` derive from ECMWF's
 `cloudsc_py.py`, (C) Copyright 1988- ECMWF, under the Apache Licence 2.0. The licence is in
 that folder and comes with climt; each file says what was changed. The ten columns in
-`tests/data/cloudsc/ecmwf.npz` are ECMWF's data, from the same repository under the same
+`tests/data/tiedtke_forbes/ecmwf.npz` are ECMWF's data, from the same repository under the same
 licence.
 
 ## References

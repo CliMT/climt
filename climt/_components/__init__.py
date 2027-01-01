@@ -43,7 +43,7 @@ from .diagnostic_as_tendency import DiagnosticAsTendency
 from .grundner_cloud_cover import GrundnerCloudCover
 from .in_cloud_water_path import InCloudWaterPath
 from .bulk_microphysics import BulkMicrophysics
-from .cloudsc import CloudSC
+from .tiedtke_forbes import TiedtkeForbesClouds
 from .sundqvist_condensation import SundqvistCondensation
 
 __all__ = (
@@ -99,5 +99,5 @@ __all__ = (
     InCloudWaterPath,
     SundqvistCondensation,
     BulkMicrophysics,
-    CloudSC,
+    TiedtkeForbesClouds,
 )

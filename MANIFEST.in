@@ -4,7 +4,7 @@ include AUTHORS.rst
 include CONTRIBUTING.rst
 include HISTORY.rst
 include LICENSE
-include climt/_components/cloudsc/LICENSE-APACHE-2.0
+include climt/_components/tiedtke_forbes/LICENSE-APACHE-2.0
 include README.rst
 recursive-include climt/_data * *.npy
 recursive-include tests *.py

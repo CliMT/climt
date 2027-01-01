@@ -1,6 +1,6 @@
-"""Time of a step of CloudSC with 30 layers, on random columns.
+"""Time of a step of TiedtkeForbesClouds with 30 layers, on random columns.
 
-    python scripts/experiments/cloudsc/timing.py
+    python scripts/experiments/tiedtke_forbes/timing.py
 """
 import time
 from datetime import timedelta
@@ -8,7 +8,7 @@ from datetime import timedelta
 import jax
 import numpy as np
 
-from climt import CloudSC
+from climt import TiedtkeForbesClouds
 from make_reference import columns_for_climt        # beside this file
 
 
@@ -27,6 +27,6 @@ if __name__ == "__main__":
     for columns in (1, 2048):
         state = columns_for_climt(columns, levels=30)
         on_jax = {name: x if name == "area_type" else jax.numpy.asarray(x) for name, x in state.items()}
-        first = seconds_per_step(CloudSC(), on_jax, 1)
-        print(f"| {columns} | {1e3 * seconds_per_step(CloudSC(), state, 7):.0f} | "
-              f"{1e3 * seconds_per_step(CloudSC(), on_jax, 30):.1f} | {first:.1f} |")
+        first = seconds_per_step(TiedtkeForbesClouds(), on_jax, 1)
+        print(f"| {columns} | {1e3 * seconds_per_step(TiedtkeForbesClouds(), state, 7):.0f} | "
+              f"{1e3 * seconds_per_step(TiedtkeForbesClouds(), on_jax, 30):.1f} | {first:.1f} |")

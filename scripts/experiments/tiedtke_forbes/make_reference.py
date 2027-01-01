@@ -1,6 +1,6 @@
-"""Makes tests/data/cloudsc/ecmwf.npz and random.npz: columns, and what ECMWF's own code makes of them.
+"""Makes tests/data/tiedtke_forbes/ecmwf.npz and random.npz: columns, and what ECMWF's own code makes of them.
 
-    python scripts/experiments/cloudsc/make_reference.py PATH_TO_DWARF
+    python scripts/experiments/tiedtke_forbes/make_reference.py PATH_TO_DWARF
 
 PATH_TO_DWARF is a checkout of https://github.com/ecmwf-ifs/dwarf-p-cloudsc at commit
 f7ba9f85ebd91c710496c680db037f3d46f8e82b. Its file cloudsc_py.py runs as downloaded, but for three things without which it
@@ -28,9 +28,9 @@ from pathlib import Path
 
 import numpy as np
 
-DATA = Path(__file__).resolve().parents[3] / "tests" / "data" / "cloudsc"
+DATA = Path(__file__).resolve().parents[3] / "tests" / "data" / "tiedtke_forbes"
 STEPS = (60, 600, 7200)
-#: The bounds of test_cloudsc_kernel.py: K, kg/kg, 1, kg m-2 s-1.
+#: The bounds of test_tiedtke_forbes_kernel.py: K, kg/kg, 1, kg m-2 s-1.
 BOUNDS = {"T": 1e-10, "water": 1e-13, "cover": 1e-11, "flux": 1e-13}
 OUTPUTS = {"tendency_loc_t": "T", "tendency_loc_q": "water", "tendency_loc_cld": "water", "tendency_loc_a": "cover",
            "pfplsl": "flux", "pfplsn": "flux"}
@@ -201,7 +201,7 @@ def random_columns(count, seed, levels=40, freezing=False):
 
 
 def columns_for_climt(ncol=200, seed=3, **kwargs):
-    """Random columns under climt's names, level 0 at the ground, a third of them over land: the inputs of ``CloudSC``."""
+    """Random columns under climt's names, level 0 at the ground, a third of them over land: the inputs of ``TiedtkeForbesClouds``."""
     fields = {name: value[..., ::-1, :] if value.ndim > 1 else value
               for name, value in random_columns(ncol, seed, **kwargs).items()}
     water = dict(zip(("cloud_liquid_water_mixing_ratio", "cloud_ice_mixing_ratio",
