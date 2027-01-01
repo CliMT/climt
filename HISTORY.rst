@@ -5,6 +5,12 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``LandMask`` marks the Antarctic ice shelves as ``land_ice`` (climt issue 283). They were ``sea``: with
+  prescribed sea surface temperature and no sea ice, open water that gave the air about 200 W m^-2 in the
+  polar night. 175 cells of the bundled 2-degree mask change from ``sea`` to ``land_ice``, 0.36 % of the globe, all
+  south of 64 S, with their height and ice thickness (shelves: the thickness that floats at that height).
+  This changes the lower boundary of every run that uses ``LandMask``, relative to climt 1.0.0 and to the atmosphere
+  tagged ``amip-freeze``. Other cells of the two files are the same bit for bit.
 * **Changed** — ``SecondBEST``'s soil has a water budget: rain wets it and evaporation dries it. Before, its water
   changed by freezing and melting only, so no dry spell could dry the soil. ``SecondBEST()`` now reads
   ``convective_precipitation_rate`` and ``stratiform_precipitation_rate`` and reports ``runoff_rate`` and the new

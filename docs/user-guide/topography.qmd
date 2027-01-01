@@ -17,10 +17,34 @@ ice-surface / bedrock DEM pair:
   circulations, storm tracks.
 - **`land_ice_thickness`** (`m`) = ice-surface minus bedrock elevation, clamped
   ≥ 0 and zeroed over ocean. Read by [`SeaIce`/`LandIce`](sea_land_ice.qmd) as
-  the land ice-sheet state (Greenland ≈ 3 km, Antarctica ≈ 4 km).
+  the land ice-sheet state (Greenland ≈ 3 km, Antarctica ≈ 4 km). Ice shelves float,
+  see below.
 
 Both fields live on the **same 2° grid as the [land mask](land_mask.qmd)**, so
 sea/land/ice geography is mutually consistent across all three boundary files.
+
+## Ice shelves
+
+Under a floating shelf, surface minus bedrock would count the sea water below the
+ice as ice. In the cells that the [land mask](land_mask.qmd) takes from ETOPO (the
+Antarctic ice shelves, and some ice sheet beside them), a point is afloat where the bed is
+below sea level and the gap between surface and bed is larger than the thickness that
+floats with its surface at height $h$,
+
+$$
+H = \frac{\rho_w}{\rho_w - \rho_i}\,h ,
+$$
+
+with $\rho_i$ = 916.7 and $\rho_w$ = 1026 kg m⁻³ (`density_of_ice` and
+`density_of_sea_water`). There the thickness is $H$, 9.4 times the height; elsewhere it is surface
+minus bedrock. This gives 442 m in the middle of the Ross shelf (81° S, 185° E; surface minus bedrock is 672 m) and
+1111 m at the back of the Ronne shelf (81° S, 303° E; 1493 m). It is
+somewhat too thick, because the snow on top holds air: each metre of air in it counts
+as 9.4 m of ice. In a cell that is partly open sea, height and thickness are means
+with 0 over the water.
+
+The other cells are as they were: where the floating edge of an ice sheet lies in
+a cell that Natural Earth has as land, the water below it still counts as ice.
 
 ## Bundled data source
 
