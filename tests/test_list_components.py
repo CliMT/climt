@@ -22,7 +22,7 @@ def test_fortran_backed_table_matches_the_code():
     for cls in climt._components.__all__:
         uses_loader = "load_extension(" in inspect.getsource(sys.modules[cls.__module__])
         assert uses_loader == (cls.__name__ in registry.FORTRAN_BACKED), cls.__name__
-    assert set(registry.FORTRAN_BACKED.values()) == set(fortran.MODULES)
+    assert set(registry.FORTRAN_BACKED.values()) == set(fortran.MODULES + fortran.OPTIONAL_MODULES)
 
 
 def test_unavailable_components_say_what_they_need(monkeypatch):

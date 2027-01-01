@@ -11,7 +11,6 @@ import pytest
 from sympl import get_constant
 
 import climt
-from climt._components.simple_boundary_layer.component import _diffuse_profile
 
 NAME = 'air_response_resistance_to_surface_flux'
 DT_NAME = 'air_temperature_response_to_surface_flux'
@@ -40,39 +39,9 @@ def _scalar(x):
     return float(np.asarray(x).ravel()[0])
 
 
-def test_gamma_is_the_inverse_corner():
-    rng = np.random.default_rng(0)
-    n = 8
-    p_int = np.linspace(1e5, 2e4, n + 1)
-    p = 0.5 * (p_int[1:] + p_int[:-1])
-    rho = rng.uniform(0.5, 1.2, n - 1)
-    g, dt = 9.8, 1200.0
-
-    def gamma(diff):
-        return _diffuse_profile(np.zeros(n), p, p_int, rho, diff, dt, g, 0.0, 1.0)[0]
-
-    diff = rng.uniform(0.1, 20.0, n - 1)
-    dp = p_int[:-1] - p_int[1:]
-    M = np.zeros((n, n))
-    for i in range(n):
-        if i:
-            M[i, i - 1] = -(g * g * rho[i - 1] ** 2 * diff[i - 1] * dt
-                            / (p[i - 1] - p[i]) / dp[i])
-        if i != n - 1:
-            M[i, i + 1] = -(g * g * rho[i] ** 2 * diff[i] * dt
-                            / (p[i] - p[i + 1]) / dp[i])
-        M[i, i] = 1.0 - M[i].sum()
-    g0 = gamma(diff)
-    assert np.isclose(g0, np.linalg.inv(M)[0, 0], rtol=1e-12)
-    assert 0.0 < g0 <= 1.0
-    assert gamma(np.zeros(n - 1)) == 1.0
-
-
 @pytest.mark.parametrize('kind', CASES)
-@pytest.mark.parametrize('diffuse', ['dry_static_energy', 'temperature'])
-def test_response_matches_perturbed_solve(kind, diffuse):
-    c = CASES[kind](surface_fluxes='external', diffuse=diffuse,
-                    report_air_response=True)
+def test_response_matches_perturbed_solve(kind):
+    c = CASES[kind](surface_fluxes='external', report_air_response=True)
     cp = get_constant('heat_capacity_of_dry_air_at_constant_pressure',
                       'J kg^-1 K^-1')
     state = _state(c)
@@ -117,11 +86,10 @@ def test_report_needs_external_mode(kind, mode):
 
 
 @pytest.mark.parametrize('kind', CASES)
-@pytest.mark.parametrize('diffuse', ['dry_static_energy', 'temperature'])
-def test_increments_are_what_the_applied_flux_added(kind, diffuse):
+def test_increments_are_what_the_applied_flux_added(kind):
     """dT1 = R H / cp and dq1 = R LE / Lv, with the flux the layer applied in this call; and the
     lowest layer minus them is what the same call gives with no surface flux (T1*, q1*)."""
-    c = CASES[kind](surface_fluxes='external', diffuse=diffuse, report_air_response=True)
+    c = CASES[kind](surface_fluxes='external', report_air_response=True)
     cp = c._Cp if kind == 'simple' else c._params.Cp
     lv = c._Lv if kind == 'simple' else c._params.Lv
     state = _state(c)

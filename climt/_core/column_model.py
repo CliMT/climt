@@ -9,7 +9,9 @@ of ``examples/gmd_radiative_convective_unyt.py`` using only NumPy:
    component order;
 3. the time-stepping update (Euler or Adams-Bashforth with sympl's
    coefficients and start-up at lower order) of every quantity with a
-   tendency, then the tendency components' diagnostics written;
+   tendency, then the tendency components' diagnostics written. Their
+   precipitation (``PRECIPITATION``) is written with the weights of the
+   tendencies, unlike sympl's: it is the water the air lost in the step;
 4. each stepper in order: its diagnostics, then its outputs, written;
 5. prescribed quantities reset to their build-time values; time advanced.
 """
@@ -65,6 +67,14 @@ def check_checkpoint_state(saved, state):
                              "has shape {}".format(name, np.shape(value), np.shape(state[name])))
 
 
+#: Diagnostics that say how much of the water a component takes out of the air
+#: reaches the surface. Adams-Bashforth takes a weighted sum of the tendencies of
+#: several steps from the air, so these get the same sum: otherwise the ground
+#: receives other water than the air loses. Only those of tendency components; a
+#: Stepper's own step is not extrapolated.
+PRECIPITATION = ("convective_precipitation_rate", "stratiform_precipitation_rate",
+                 "precipitation_amount", "snowfall_amount")
+
 _TIME_STEPPING = ("euler", "adams_bashforth")
 _BACKENDS = ("numba", "jax")
 
@@ -83,6 +93,15 @@ def _validate_time_stepping(time_stepping, order):
         raise CompileError("Adams-Bashforth order must be an integer from 1 to 4, got {!r}"
                            .format(order))
     return order
+
+
+def extrapolated_precipitation(tendency_entries, order):
+    """Names in ``PRECIPITATION`` that the tendency components report, in their
+    order; none at order 1, whose step takes the tendency as it is."""
+    if order == 1:
+        return ()
+    return tuple(name for entry in tendency_entries for name in entry.compiled.diagnostics
+                 if name in PRECIPITATION)
 
 
 def _check_duplicate_diagnostics(all_entries):
@@ -235,7 +254,11 @@ def build_column_model(state, *, timestep, tendency_components=(), diagnostic_co
         sympl components, applied as described in the module docstring.
     time_stepping : {"euler", "adams_bashforth"}
     order : int
-        Adams-Bashforth order, 1 to 4.
+        Adams-Bashforth order, 1 to 4. From order 2, the precipitation that the
+        tendency components report (``PRECIPITATION``) is extrapolated with the
+        weights of their tendencies, so that the surface gets the water the air
+        loses in the step. Where rain stops suddenly this can be negative for a
+        step or two: water goes back from the ground to the air.
     prescribed : sequence of str
         Quantities reset to their values in ``state`` after every step.
     scenarios : Scenarios, optional
@@ -451,6 +474,7 @@ class ColumnModel(object):
         self._tendency_components = tendency_components
         self._steppers = steppers
         self._order = order
+        self._precipitation = extrapolated_precipitation(tendency_components, order)
         self._prescribed = prescribed
         self._history = []
         self._cached = {}
@@ -493,6 +517,8 @@ class ColumnModel(object):
             tendency_diagnostics.update(diagnostics)
 
         if self._tendency_components:
+            for name in self._precipitation:
+                tendencies[name] = tendency_diagnostics.pop(name)
             self._history.append(tendencies)
             state.update(self._update(state, self._history, dt))
             if len(self._history) == self._order:
@@ -521,16 +547,15 @@ class ColumnModel(object):
         new = {}
         for key in t[0]:
             if order == 1:
-                new[key] = state[key] + t[-1][key] * dt
+                rate = t[-1][key]
             elif order == 2:
-                new[key] = state[key] + dt * (1.5 * t[-1][key] - 0.5 * t[-2][key])
+                rate = 1.5 * t[-1][key] - 0.5 * t[-2][key]
             elif order == 3:
-                new[key] = state[key] + dt * (
-                    23. / 12 * t[-1][key] - 4. / 3 * t[-2][key] + 5. / 12 * t[-3][key])
+                rate = 23. / 12 * t[-1][key] - 4. / 3 * t[-2][key] + 5. / 12 * t[-3][key]
             else:
-                new[key] = state[key] + dt * (
-                    55. / 24 * t[-1][key] - 59. / 24 * t[-2][key]
-                    + 37. / 24 * t[-3][key] - 3. / 8 * t[-4][key])
+                rate = (55. / 24 * t[-1][key] - 59. / 24 * t[-2][key]
+                        + 37. / 24 * t[-3][key] - 3. / 8 * t[-4][key])
+            new[key] = rate if key in self._precipitation else state[key] + dt * rate
         return new
 
     def run(self, n_steps, output_every=1, outputs=None):
@@ -554,7 +579,7 @@ class ColumnModel(object):
         if _is_output_plan(outputs):
             if output_every != 1:
                 raise ValueError("output_every does not apply to an OutputPlan; give each "
-                                 "analysis its own schedule")
+                                 "output its own schedule")
             self._bind_plan(outputs)
             with self._run_threads(), outputs.running(self):
                 self._run_plan(outputs, n_steps)
@@ -618,6 +643,11 @@ class ColumnModel(object):
         same way); ``checkpoint`` is copied, not kept."""
         check_checkpoint_state(checkpoint["state"], self.state)
         saved = copy.deepcopy(checkpoint)
+        for name in self._precipitation:
+            if any(name not in step for step in saved["history"]):
+                raise ValueError(
+                    "the checkpoint's Adams-Bashforth history has no {}: it was written before "
+                    "climt extrapolated precipitation with the tendencies".format(name))
         self.state.clear()
         self.state.update(saved["state"])
         self.time = saved["time"]
@@ -632,14 +662,15 @@ class ColumnModel(object):
                   model=self)
 
     def _run_plan(self, plan, n_steps):
-        """Step in Python; device analyses run as numpy after every step."""
+        """Step in Python; the plan advances in numpy after every step."""
         for stretch in plan.stretches(self.time, self.step_index, n_steps):
             samples = {}
             for _ in range(stretch.n_steps):
                 self.step()
                 fields = {**self.static_fields, **self.state}
-                plan.carries = plan.device_step(plan.carries, fields, self.step_index, np)
-                plan.host_step(samples, fields, self.step_index, self.time, np)
+                carries = plan.device_step(plan.carries, fields, self.step_index, np)
+                plan.host_step(samples, fields, self.step_index, self.time, np, carries)
+                plan.stepped(carries)
             emitted, plan.carries = plan.device_emit(plan.carries, fields,
                                                      stretch.emits, np)
             plan.at_cut(stretch, emitted, samples, self)

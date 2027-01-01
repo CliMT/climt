@@ -323,7 +323,9 @@ MODULE emanuel
 !              ITS NEXT CALL. That is, the value of CBMF must be "remembered"
 !              by the calling program between calls to CONVECT.
 !
-!     OUTCAPE: variable to output calculated CAPE
+!     OUTCAPE: CAPE (J/kg) of the parcel the scheme lifts, which keeps its
+!              condensate: the positive area from cloud base up. Zero where
+!              the scheme returns before it has lifted the parcel.
 !
 !------------------------------------------------------------------------------
 !
@@ -716,7 +718,14 @@ MODULE emanuel
         FRAC=-CAPE/DEFRAC
         FRAC=MIN(FRAC,1.0)
         FRAC=MAX(FRAC,0.0)
-        OUTCAPE = CAPE
+!
+!   ***  THE CAPE REPORTED IS THE PARCEL'S POSITIVE AREA FROM CLOUD  ***
+!   ***  BASE UP (J/KG); CAPE ABOVE IS A SUM IN K THAT SETS INB      ***
+!
+        OUTCAPE=0.0
+        DO 83 I=ICB,NL-1
+         OUTCAPE=OUTCAPE+RD*MAX(TVP(I)-TV(I),0.0D0)*(PH(I)-PH(I+1))/P(I)
+   83 	CONTINUE
 
 !
 !   ***   CALCULATE LIQUID WATER STATIC ENERGY OF LIFTED PARCEL   ***
@@ -1000,7 +1009,9 @@ MODULE emanuel
           UP(I)=UP(I+1)*RAT+U(I)*(1.-RAT)
           VP(I)=VP(I+1)*RAT+V(I)*(1.-RAT)
           DO J=1,NTRA
-           TRAP(I,J)=TRAP(I+1,J)*RAT+TRAP(I,J)*(1.-RAT)
+!          The downdraft entrains the tracer of level I, as it does the wind.
+!          Version 4.3c had TRAP(I,J) here, still the tracer of level I-1.
+           TRAP(I,J)=TRAP(I+1,J)*RAT+TRA(I,J)*(1.-RAT)
           END DO
          ELSE
           IF(MP(I+1).GT.0.0)THEN

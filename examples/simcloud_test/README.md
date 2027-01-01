@@ -5,7 +5,7 @@ Scripts used to test SimCloud in full GCM runs with the GFS dynamical core
 
 | Script | What it does |
 |---|---|
-| `amip_runs.py` | AMIP-style runs: real land, observed SST (climt's `DataOcean`) or a coupled slab/Codron ocean (`--ocean`, from a `--start-from` file), with sea, land and land ice behind one `CoupledSurface`, RRTMG with SimCloud, Sundqvist or Grundner clouds (`--clouds`), or grey radiation (`--radiation grey`). Writes snapshots, daily and monthly means, and restartable checkpoints. |
+| `amip_runs.py` | AMIP-style runs: real land, observed SST (climt's `DataOcean`) or a coupled slab/Codron ocean (`--ocean`, from a `--start-from` file), with sea, land and land ice behind one `CoupledSurface`, RRTMG with SimCloud, Sundqvist or Grundner clouds (`--clouds`), the JAX AMIP's physics with CORK radiation (`--radiation cork`), or grey radiation (`--radiation grey`). Writes snapshots, daily and monthly means, and restartable checkpoints. |
 | `diagnose_crash.py` | After a run of `amip_runs.py` has stopped with a `crash_dump.nc`, re-runs the steps before the crash from the run's `latest_state.nc` and prints, for one column, what each physics component and the dynamics did to temperature and humidity at every step. |
 | `rest_test.py` | Atmosphere at rest over real, smoothed or flat topography with the dynamical core only (after DCMIP 2012 test 2-0): measures how much spurious wind the dycore makes over mountains. |
 | `run_aquaplanet.py` | Aquaplanet with a slab ocean, RRTMG and SimCloud, daily-mean insolation. Writes to `aquaplanet_run_output/` next to the script. |
@@ -62,6 +62,32 @@ with `DiagnosticAsTendency`:
 Every condensation scheme reports `stratiform_precipitation_rate`, which
 refills `BucketHydrology`'s bucket.
 
+### The JAX AMIP's physics (`--radiation cork`)
+
+For a like-for-like comparison with the JAX AMIP (`examples/amip/run.py`):
+
+```bash
+python amip_runs.py --radiation cork --days 425 --out-dir <folder>
+```
+
+The physics comes from the function the JAX driver calls (`examples/amip/physics.py`), so
+more than the radiation differs from an RRTMG run:
+
+| | `--radiation rrtmg` | `--radiation cork`, as the JAX AMIP |
+|---|---|---|
+| radiation, cloud optics | RRTMG with McICA | CORK, `CorkCloudOptics` |
+| insolation | `Instellation`; RRTMG finds the Earth-Sun distance from the date | `KeplerInstellation`, which gives CORK the distance |
+| convection | `EmanuelConvection` (Fortran) | `EmanuelConvectionPython` |
+| clouds the radiation sees | those of the step before (10 minutes) | those of its own state |
+| rotation rate (s⁻¹) | 7.292e-5 | 7.292115e-5 (climt's Earth profile) |
+| default grid, topography | 128x64, `real` | 95x48, `spectral` |
+
+So don't read the difference between an RRTMG and a CORK run as the effect of the radiation
+alone. Options the JAX driver lacks (`--clouds`, `--condensation bolton`, `--linear-*`,
+`--convection-min-layer`, `--save-radiation-states`) are refused. CORK reports no clear-sky
+fluxes, so `daily_means.nc` has no `toa_sw_up_clear` and `toa_lw_up_clear`. A CORK run can
+`--start-from` a state saved by an RRTMG run.
+
 ### Cloud schemes in `amip_runs.py` (`--clouds`)
 
 | `--clouds` | Condensation | Cloud cover | RRTMG water paths |
@@ -69,6 +95,10 @@ refills `BucketHydrology`'s bucket.
 | `simcloud` (default) | `--condensation huang` (default) or `bolton`, which rains out supersaturation at once | `SimCloud`, from relative humidity, plus marine stratocumulus | `SimCloud` |
 | `sundqvist` | `SundqvistCondensation`: cloud liquid and ice carried as GFS tracers, autoconversion to rain and snow | Sundqvist's own, from relative humidity above 0.85 (SBK89 eq. 3.13) | `InCloudWaterPath` |
 | `grundner` | the same | `GrundnerCloudCover` (Grundner et al. 2024) from the Sundqvist condensate | `InCloudWaterPath` |
+
+With `sundqvist` and `grundner` the condensation steps after the dycore, on the state
+that the dynamics, the boundary layer and convection have updated; with `simcloud` it is
+one of the tendencies the dycore adds.
 
 `--condensation` applies only to `simcloud`. A restart must use the `--clouds`
 of the original run; the Sundqvist runs keep the condensate in their saved
@@ -163,9 +193,9 @@ The two-layer oceans all have a freezing floor of 271.35 K.
 | `--ocean` | Ocean | Needs |
 |---|---|---|
 | `data` (default) | `DataOcean`: observed monthly SST climatology | nothing |
-| `slab` | `CodronOcean` with Ekman, GM, diffusion and convective adjustment off | `--start-from` |
+| `slab` | `CodronOcean` with Ekman, GM, diffusion and convective adjustment off | `--start-from`; `--heat-convergence FILE` optional |
 | `slab-fixed` | as `slab`, plus a prescribed monthly mixed-layer heat convergence | `--start-from`, `--heat-convergence FILE` |
-| `codron` | `CodronOcean`, Case 7b defaults | `--start-from` |
+| `codron` | `CodronOcean`, Case 7b defaults | `--start-from`; `--heat-convergence FILE` optional |
 
 `--start-from FILE` starts a new run (day 0, outputs in `--out-dir` cleared)
 from the last state in a file written by the driver (`checkpoints.nc` or
@@ -179,8 +209,14 @@ Starting `--ocean data` from a file saved by another ocean keeps that file's SST
 for the first 10-minute step.
 The `--heat-convergence` file holds `ocean_mixed_layer_heat_convergence`
 (W m-2) on `(month=12, lat, lon)`, on the model grid.
+The atmosphere heats the observed ocean by about 24 W m-2 over ice-free sea, so
+the ocean ladder's `slab` and `codron` runs take a constant heat sink of that size, a
+flux correction written from the AMIP run by
+`scripts/experiments/ocean_ladder_heat_sink.py`. Don't add it to `slab-fixed`: the
+convergence of a Codron run with the sink already includes it.
 
-Every Earth run uses the same frozen atmosphere constants at the top of the
-script: `SOLAR_CONSTANT` (1361 W m-2), `GAS_MOLE_FRACTIONS` (1991-2020 NOAA
-GML global means, sources in `GAS_SOURCES`) and `SIMCLOUD_QCL_VAL`. The run
-log's header prints them with the `--ocean` choice.
+Every Earth run uses the same frozen atmosphere, set in `examples/amip/settings.py`:
+`SOLAR_CONSTANT` (1361 W m-2), `GAS_MOLE_FRACTIONS` (1991-2020 NOAA GML global
+means, sources in `GAS_SOURCES`), the clouds (`SIMCLOUD_CRITICAL_HUMIDITY`,
+`SIMCLOUD_QCL_VAL`) and the damping of the top levels (`DAMPED_LEVELS`,
+`DAMPING_DAYS`). The run log's header prints them with the `--ocean` choice.

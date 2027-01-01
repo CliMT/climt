@@ -1,8 +1,10 @@
 """Standalone Frierson et al. (2006) surface drag coefficient diagnostic."""
 import numpy as np
+from climt_fv import air_column
 from sympl import DiagnosticComponent, get_constant
 
 from ..._core.backend import jit_compile, prange
+from ..._core.condensibles import get_condensible_constants
 from .component import BoundaryLayerParams, surface_richardson_number
 
 _DEFAULTS = BoundaryLayerParams._field_defaults
@@ -10,23 +12,21 @@ _DEFAULTS = BoundaryLayerParams._field_defaults
 
 @jit_compile(parallel=True)
 def _frierson_drag_kernel(
-    T0, T1, q0, q1, u0, u1, v0, v1, p_int1, ps, Ts, qs, z0, C_m,
-    Rd, Cp, g, k, P0, Ri_c, num_cols,
+    T0, T1, q0, q1, u0, u1, v0, v1, p_int1, z_int1, ps, Ts, qs, z0, C_m,
+    Rd, Cp, g, k, P0, Ri_c, eps_v, num_cols,
 ):
     for col in prange(num_cols):
         T_int0 = 0.5 * (T1[col] + T0[col])
         q_int0 = 0.5 * (q1[col] + q0[col])
         u_int0 = 0.5 * (u1[col] + u0[col])
         v_int0 = 0.5 * (v1[col] + v0[col])
-        z_first = (
-            Rd * (1.0 + 0.608 * q0[col]) * T0[col] / g
-        ) * np.log(ps[col] / p_int1[col])
+        z_first = z_int1[col]
         wind_int0 = np.sqrt(v_int0 * v_int0 + u_int0 * u_int0)
         if wind_int0 < 1.0:
             wind_int0 = 1.0
         Ri_a = surface_richardson_number(
             T_int0, q_int0, p_int1[col], Ts[col], qs[col], ps[col],
-            z_first, wind_int0, Rd, Cp, g, P0,
+            z_first, wind_int0, Rd, Cp, g, P0, eps_v,
         )
         if Ri_a < 0.0:
             C_m[col] = k * k * np.power(np.log(z_first / z0[col]), -2)
@@ -58,6 +58,7 @@ class FriersonDrag(DiagnosticComponent):
         "specific_humidity": {"dims": ["mid_levels", "*"], "units": "kg/kg"},
         "eastward_wind": {"dims": ["mid_levels", "*"], "units": "m s^-1"},
         "northward_wind": {"dims": ["mid_levels", "*"], "units": "m s^-1"},
+        "air_pressure": {"dims": ["mid_levels", "*"], "units": "Pa"},
         "air_pressure_on_interface_levels": {
             "dims": ["interface_levels", "*"], "units": "Pa",
         },
@@ -94,6 +95,7 @@ class FriersonDrag(DiagnosticComponent):
         self._g = get_constant("gravitational_acceleration", "m s^-2")
         self._k = get_constant("von_karman_constant", "dimensionless")
         self._P0 = get_constant("reference_air_pressure", "Pa")
+        self._eps_v = get_condensible_constants().Rv / self._Rd - 1.0
         super().__init__(**kwargs)
 
     def array_call(self, state):
@@ -107,6 +109,9 @@ class FriersonDrag(DiagnosticComponent):
         p_int = np.asarray(
             state["air_pressure_on_interface_levels"], dtype=np.float64
         ).reshape(-1, num_cols)
+        p = np.asarray(state["air_pressure"], dtype=np.float64).reshape(-1, num_cols)
+        # The two lowest layers have the interface between them in the same place as the whole column.
+        lowest = air_column(T[:2], q[:2], p[:2], p_int[:3], ps.reshape(num_cols), self._Rd, self._g, self._eps_v)
         c_m = np.empty(num_cols, dtype=np.float64)
         _frierson_drag_kernel(
             T[0],
@@ -118,6 +123,7 @@ class FriersonDrag(DiagnosticComponent):
             v[0],
             v[1],
             p_int[1],
+            lowest.z_interface[1],
             ps.reshape(num_cols),
             np.asarray(state["surface_temperature"], dtype=np.float64).reshape(num_cols),
             np.asarray(state["surface_specific_humidity"], dtype=np.float64).reshape(num_cols),
@@ -129,6 +135,7 @@ class FriersonDrag(DiagnosticComponent):
             self._k,
             self._P0,
             self._Ric,
+            self._eps_v,
             num_cols,
         )
         c_h = c_m.copy()

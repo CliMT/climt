@@ -279,3 +279,17 @@ void socrates_get_max_threads(int32_t *n);
 """
 
 socrates_ffi = _ffi("_socrates_cffi", SOCRATES_PROTOTYPES, "libsocrates.a", extra_flags=["-fopenmp"])
+
+YSU_PROTOTYPES = """
+void ysu_columns(int32_t *ncol, int32_t *nlev, int32_t *ntrac,
+    double *ux, double *vx, double *tx, double *qx,
+    double *p2d, double *p2di, double *pi2d, double *phil, double *phii,
+    double *swh, double *hlw, double *psfcpa, double *stress, double *zorl,
+    double *psim, double *psih, double *heat, double *evap, double *wspd, double *br,
+    double *g, double *rd, double *cp, double *rv, double *xlv, double *karman,
+    double *dt, int32_t *topdown,
+    double *ten_t, double *ten_u, double *ten_v, double *ten_q,
+    double *hpbl, int32_t *kpbl1d, int32_t *errflg, char *message);
+"""
+
+ysu_ffi = _ffi("_ysu_cffi", YSU_PROTOTYPES, "libysu.a")

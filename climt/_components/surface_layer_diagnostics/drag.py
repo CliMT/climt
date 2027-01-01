@@ -1,7 +1,7 @@
 import numpy as np
 from sympl import DiagnosticComponent, get_constant
 
-from climt._core.jax_support import is_jax_array, require_x64
+from climt._core.jax_support import is_jax_array, numpy_unless_declared, require_x64
 
 from .kernels import surface_layer_drag
 
@@ -13,6 +13,10 @@ class SurfaceLayerDrag(DiagnosticComponent):
     ``surface_drag_coefficient_for_heat_in_air`` (``C_Dh``) from the lowest
     model level and surface fields, using per-cell ``surface_roughness_length``
     and stability factor 1.0 over ``"sea"`` and ``"sea_ice"`` else 0.01.
+
+    The bulk Richardson number is limited to ``0.25 / (1.0004 eps)``, with ``eps``
+    the stability factor (BEST Eq. 6.6): in more stable air both coefficients keep
+    the small values they have there.
 
     The lowest-level height is ``z1 = max((R_d T1 / g) ln(ps / p1), 2 m)``, and
     the lowest-level wind speed is floored at ``minimum_wind_speed``.
@@ -107,9 +111,7 @@ class ConstantDrag(DiagnosticComponent):
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
-        # another array_call does not inherit the claim that it runs under JAX
-        if "array_call" in vars(cls) and "has_jax_kernel" not in vars(cls):
-            cls.has_jax_kernel = False
+        numpy_unless_declared(cls)
 
     input_properties = {"area_type": {"dims": ["*"], "units": "dimensionless"}}
     diagnostic_properties = {

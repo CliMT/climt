@@ -1,6 +1,7 @@
 """build_column_model: one model step from compiled components.
 
-The oracle is the sympl loop of examples/gmd_radiative_convective_unyt.py.
+The oracle is the sympl loop of examples/gmd_radiative_convective_unyt.py, with the
+precipitation of ``PrecipitationOfTheStep``.
 """
 import copy
 import warnings
@@ -11,6 +12,7 @@ import pytest
 import sympl
 
 import climt
+from tests.column_demo_cases import PrecipitationOfTheStep
 
 N_STEPS = 50
 TIMESTEP = timedelta(minutes=5)
@@ -67,10 +69,11 @@ def sympl_run(state, kwargs, n_steps):
     time_stepper = sympl.AdamsBashforth(*kwargs["tendency_components"], order=order)
     timestep = kwargs["timestep"]
     prescribed = {name: state[name].values.copy() for name in kwargs.get("prescribed", ())}
+    precipitation = PrecipitationOfTheStep(order)
     states = []
     for _ in range(n_steps):
         diagnostics, state = time_stepper(state, timestep)
-        state.update(diagnostics)
+        state.update(precipitation(diagnostics))
         for stepper in kwargs.get("steppers", ()):
             diagnostics, new_state = stepper(state, timestep)
             state.update(diagnostics)

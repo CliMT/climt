@@ -403,6 +403,49 @@ class TestGrayLongwaveRadiation(ComponentBaseColumn, ComponentBase3D):
         return GrayLongwaveRadiation()
 
 
+class TestBulkMicrophysics(ComponentBaseColumn, ComponentBase3D):
+    def get_component_instance(self):
+        return climt.BulkMicrophysics()
+
+    def moisten(self, state):
+        """Saturated and dry layers in turn, with cloud and rain in all of them."""
+        shape = (-1,) + (1,) * (state["air_temperature"].values.ndim - 1)
+        level = np.arange(state["air_temperature"].values.shape[0])
+        state["specific_humidity"].values[:] = np.where(level % 2, .03, .003).reshape(shape)
+        state["cloud_liquid_water_mixing_ratio"].values[:] = 2e-3
+        state["mass_fraction_of_liquid_precipitation_in_air"].values[:] = 1e-3
+        return state
+
+    def get_1d_input_state(self, component=None):
+        return self.moisten(super(TestBulkMicrophysics, self).get_1d_input_state(component))
+
+    def get_3d_input_state(self, component=None):
+        return self.moisten(super(TestBulkMicrophysics, self).get_3d_input_state(component))
+
+
+class TestCloudSC(ComponentBaseColumn, ComponentBase3D):
+    def get_component_instance(self):
+        return climt.CloudSC()
+
+    def add_cloud(self, state):
+        """Air from 290 K to 210 K, moist and dry layers in turn, with half a cover of cloud and all four species."""
+        p = state["air_pressure"].values / 1e5
+        level = np.arange(p.shape[0]).reshape((-1,) + (1,) * (p.ndim - 1))
+        state["air_temperature"].values[:] = np.maximum(290. * p**.19, 210.)
+        state["specific_humidity"].values[:] = np.where(level % 2, .014, .006) * p**3.5
+        state["cloud_area_fraction_in_atmosphere_layer"].values[:] = .5
+        for name, amount in (("cloud_liquid_water_mixing_ratio", 4e-4), ("cloud_ice_mixing_ratio", 1e-4),
+                             ("mass_fraction_of_liquid_precipitation_in_air", 1e-4), ("mass_fraction_of_snow_in_air", 1e-4)):
+            state[name].values[:] = amount * p
+        return state
+
+    def get_1d_input_state(self, component=None):
+        return self.add_cloud(super(TestCloudSC, self).get_1d_input_state(component))
+
+    def get_3d_input_state(self, component=None):
+        return self.add_cloud(super(TestCloudSC, self).get_3d_input_state(component))
+
+
 class TestGridScaleCondensation(ComponentBaseColumn, ComponentBase3D):
     def get_component_instance(self):
         return GridScaleCondensation()
@@ -732,14 +775,21 @@ class TestSecondBEST(ComponentBaseColumn, ComponentBase3D):
         return climt.SecondBEST()
 
     def get_1d_input_state(self, component=None):
-        state = super(TestSecondBEST, self).get_1d_input_state(component)
+        state = super().get_1d_input_state(component)
         state["area_type"].values[:] = "land"
         return state
 
     def get_3d_input_state(self, component=None):
-        state = super(TestSecondBEST, self).get_3d_input_state(component)
+        state = super().get_3d_input_state(component)
         state["area_type"].values[:] = "land"
         return state
+
+
+class TestSecondBESTFixedWater(TestSecondBEST):
+    """Soil water changes by freezing and melting only."""
+
+    def get_component_instance(self):
+        return climt.SecondBEST(soil_water="fixed")
 
 
 #
@@ -803,6 +853,16 @@ class TestLandMask(ComponentBaseColumn, ComponentBase3D):
 class TestSimpleBoundaryLayer(ComponentBaseColumn, ComponentBase3D):
     def get_component_instance(self):
         return climt.SimpleBoundaryLayer()
+
+
+class TestYSUBoundaryLayer(ComponentBaseColumn, ComponentBase3D):
+    def get_component_instance(self):
+        return climt.YSUBoundaryLayer()
+
+
+class TestYSUBoundaryLayerFortran(ComponentBaseColumn, ComponentBase3D):
+    def get_component_instance(self):
+        return climt.YSUBoundaryLayerFortran()
 
 
 @pytest.mark.parametrize("mode", ["bulk", "external", None])

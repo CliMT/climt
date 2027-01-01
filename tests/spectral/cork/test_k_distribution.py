@@ -54,3 +54,14 @@ def test_kappa_to_k_coeffs_with_extra_axes():
     k_coeffs, weights = kappa_to_k_coeffs(kappa, nu_grid, band_edges, ngpt=2)
     assert k_coeffs.shape == (3, 4, 5, 4, 2)
     assert weights.shape == (4, 2)
+
+
+def test_k_at_nodes_is_the_builder_rule():
+    from scripts.spectral.cork.k_distribution import g_quadrature, k_at_nodes
+
+    k = np.sort(np.random.default_rng(0).lognormal(size=(3, 500)), axis=-1)
+    g, _ = g_quadrature(4)
+    want = [np.interp(g, (np.arange(500) + 0.5) / 500, row) for row in k]
+    np.testing.assert_allclose(k_at_nodes(k, g), want, rtol=1e-13)
+    assert k_at_nodes(k.reshape(3, 1, 500), g).shape == (3, 1, 4)
+    np.testing.assert_array_equal(k_at_nodes(k[0], g), want[0])

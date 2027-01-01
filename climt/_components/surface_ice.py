@@ -18,7 +18,7 @@ class IceSheet(Stepper):
         (owns ``area_type == "sea_ice"``) and
         :class:`~climt._components.land_ice.LandIce` (owns
         ``area_type in ("land", "land_ice")``), each built on the shared
-        implicit column solver in :mod:`climt._core.snow_ice_column`, with
+        implicit column step in :mod:`climt._core.ice_column`, with
         defect fixes relative to this monolith documented in their
         docstrings (basal boundary condition, thickness clamping, albedo
         configuration, melt-energy handling).

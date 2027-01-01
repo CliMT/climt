@@ -48,6 +48,76 @@ its lowest levels and reached q = −2 g/kg on day 32). So in the column,
 (radiation, convection, clouds), and `HuangCondensation` and
 `StableBoundaryLayer` step themselves after it, in list order.
 
+## Choosing the boundary layer
+
+`--boundary-layer` replaces item 6 of the list and nothing else:
+
+| Choice | Component | What it adds to the row above |
+|---|---|---|
+| `louis` (default) | `StableBoundaryLayer()` | – |
+| `ysu-local` | `YSUBoundaryLayer(counter_gradient=False, entrainment=False, friction_heating=False)` | in a layer heated from below, a diffusivity with a profile over the whole depth of the layer |
+| `ysu` | `YSUBoundaryLayer(friction_heating=False)` | the nonlocal terms: heat and momentum carried against the local gradient, and entrainment through the top |
+| `ysu-cloudy` | `YSUBoundaryLayer(cloud_buoyancy=True, friction_heating=False)` | the buoyancy of cloud and of radiative heating inside the layer |
+
+All four have the same drag and, wherever the surface does not heat the air, the same
+mixing. That is not the whole night side of TRAPPIST-1e: a slab that starts at 280 K stays
+warmer than the air over most of it for months, and YSU acts there too. None returns the
+kinetic energy that friction removes as heat, because `StableBoundaryLayer` cannot.
+
+`ysu-cloudy` reads the cloud fraction from `SimCloud` and the heating rates from the
+radiation. In the column both are those of the current step, in the GCM those of the step
+before; the radiation behind them is at most an hour old. It is refused with radiation that
+does not see the cloud (`--radiation cork` on any planet, and Titan, whose SOCRATES files have
+no cloud optics): the cloud's top would not cool, and half of the closure would be missing.
+
+`louis` writes to the same directory as before. The others add their name:
+`trappist1e_gcm_ysu-cloudy/`.
+
+Global and zonal means cannot tell the day side from the night side.
+`--maps-every 10` adds `time_mean_maps`: 10-day means, on the model's own grid, of
+temperature, humidity, cloud, the surface fluxes, precipitation, the outgoing
+longwave and the net flux at the top, and YSU's `boundary_layer_height`. For YSU, `time_max_maps`
+adds the largest depth of any step in the same periods: over all steps, and over the steps in which
+the surface's flux of buoyancy is upward (`convective_boundary_layer_height`, 0 where it never is).
+`--maps-every` is off by default, and a run can only be continued with the setting it began with.
+
+`--seed 1` starts a GCM from other random winds and adds `_seed1` to the name. Two runs that
+differ only in the seed show how large a difference chance alone can make.
+
+`--sppt 0.5` (JAX GCM only) multiplies the summed physics tendencies of temperature, wind and
+humidity by a random pattern with that standard deviation (`climt.SPPT`), so that runs from one
+start part; `--sppt-seed 1` draws other noise. Together they add `_sppt0.5_n1` to the name. SPPT
+does not conserve water or energy: see
+[the guide](../../docs/user-guide/compiled_models_jax.qmd#random-physics-tendencies-sppt).
+
+`--vorticity-noise 1e-5` (JAX GCM only) adds a random wind tendency without divergence that gives
+the air that much kinetic energy, in m² s⁻³ (`climt.VorticityNoise`); `--noise-seed 1` draws other
+noise. Together they add `_vort1e-05_n1` to the name. It may be combined with `--sppt`: see
+[the guide](../../docs/user-guide/compiled_models_jax.qmd#random-rotational-wind-vorticitynoise).
+
+### How fast do clones part?
+
+`clone_spread.py` starts many members from one checkpoint of an Earth JAX GCM run *without* noise and
+measures how fast they part over 40–50° N:
+
+```bash
+PYTHONPATH=$GFS_PURE_STEP:$PWD conda run -n climt-dev python examples/aquaplanet/clone_spread.py \
+    --checkpoint debug_data/aquaplanet/earth_gcm_cork_jax/checkpoints/<newest>/checkpoint.pkl \
+    --members 16 --days 14 --method vorticity
+```
+
+`--method` is `sppt`, `vorticity` or `pressure`, a single perturbation of ln(surface pressure) at the
+start with no noise afterwards; `--amplitude` changes its size. For `pressure` it is the ε of AI+RES
+(arXiv:2510.27066), 3e-3 by default. The paper does not give the normalisation of its harmonics, so
+this follows PlaSim's code: noise of standard deviation ε/√24 on each real number of PlaSim's
+coefficients with zonal wavenumber above 0, which is about 15 hPa at a grid point at T24. Its authors
+may have changed that routine. Each member's daily means of the
+temperature at 2 m and of the height of 500 hPa are in `member_<i>.nc`. `spread.nc` has the standard
+deviation between the members, at the grid points and for means over boxes about 1000 km wide, of
+daily and of running 7-day means. The members run `--batch` at a time (default 4); a repeated
+command runs those that are missing. The top of the script says how each method and average is
+defined.
+
 ## Running the suite
 
 Run a single planet and mode (output defaults to `debug_data/aquaplanet/` at the
@@ -71,7 +141,7 @@ Or run the full batch via `examples/aquaplanet/run_all.sh`.
 
 ## Output and restarts
 
-Each run writes one `climt.io` store, `{out}/{planet}_{mode}[_cork][_jax]/`,
+Each run writes one `climt.io` store, `{out}/{planet}_{mode}[_cork][_{boundary layer}][_seed{n}][_sppt{std}_n{n}][_vort{rate}_n{n}][_jax]/`,
 through a single `OutputPlan` (`make_plan` in `run.py`; see the
 [output plans guide](../../docs/user-guide/output.qmd)):
 
@@ -85,9 +155,10 @@ through a single `OutputPlan` (`make_plan` in `run.py`; see the
   `toa_net_downward_radiative_flux`;
 - `time_mean_1d_zonal_mean`: daily zonal means of the profiles, with
   `air_pressure` and `latitude`;
+- `time_mean_maps`, and for YSU `time_max_maps`: only with `--maps-every`, see above;
 - `checkpoints/`: a checkpoint every `--checkpoint-every` days (default 30;
   0 turns them off) and at the end of the run;
-- `attributes.json`: planet, radiation scheme, spectral files or CORK tables,
+- `attributes.json`: planet, radiation scheme, boundary layer, spectral files or CORK tables,
   and `radiation_note`.
 
 Read it with `climt.io.open_run`:
@@ -220,6 +291,11 @@ Requirements and differences from `--backend numba`:
   `n_lon == 2 * n_lat - 1` (for example `nx=79, ny=40` at T24). When `--nx` is
   omitted, `run.py` defaults to `2 * ny - 1` for `--backend jax` and `80` for
   `--backend numba`; an explicit incompatible `--nx` raises `CompileError`.
+- **Fields near the surface.** The JAX GCM's state also has `air_temperature_at_2m`,
+  `specific_humidity_at_2m` and the wind at 10 m (`SurfaceLayerDiagnostics`), for output plans.
+  They are of the state each step starts from, with the drag that the boundary layer reported
+  in the step before. Checkpoints of JAX GCM runs made before they were added cannot be
+  continued.
 - **Single-column time stepping.** Just as `make_column_stepper` keeps
   `HuangCondensation` and `StableBoundaryLayer` outside `AdamsBashforth` under
   numba, the JAX column path passes their unwrapped `Stepper` instances via

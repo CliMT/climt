@@ -8,6 +8,7 @@ from sympl import (
     combine_component_properties,
     get_backend,
     get_constant,
+    get_tracer_unit_dict,
 )
 
 if sys.version_info < (3, 9):
@@ -894,6 +895,16 @@ default_values = {
         "units": "kg/kg",
         "domain": "atmosphere",
     },
+    "mass_fraction_of_liquid_precipitation_in_air": {
+        "value": 0.0,
+        "units": "kg/kg",
+        "domain": "atmosphere",
+    },
+    "mass_fraction_of_snow_in_air": {
+        "value": 0.0,
+        "units": "kg/kg",
+        "domain": "atmosphere",
+    },
     "cloud_ice_mixing_ratio": {
         "value": 0.0,
         "units": "kg/kg",
@@ -903,6 +914,21 @@ default_values = {
         "value": 0.0,
         "units": "Pa s^-1",
         "domain": "atmosphere",
+    },
+    "tendency_of_atmosphere_mass_content_of_water_vapor_due_to_stochastic_perturbation": {
+        "value": 0.0,
+        "units": "kg m^-2 s^-1",
+        "domain": "atmosphere_horizontal",
+    },
+    "tendency_of_atmosphere_enthalpy_content_due_to_stochastic_perturbation": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "atmosphere_horizontal",
+    },
+    "tendency_of_atmosphere_kinetic_energy_content_due_to_stochastic_perturbation": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "atmosphere_horizontal",
     },
     "cloud_ice_particle_size": {
         "value": 20.0,
@@ -944,6 +970,37 @@ default_values = {
         "units": "W m^-2",
         "domain": "atmosphere_interface",
     },
+    "air_temperature_tendency_from_longwave": {
+        "value": 0.0,
+        "units": "degK day^-1",
+        "domain": "atmosphere",
+    },
+    "air_temperature_tendency_from_shortwave": {
+        "value": 0.0,
+        "units": "degK day^-1",
+        "domain": "atmosphere",
+    },
+    "upward_sensible_heat_flux_in_air_due_to_boundary_layer_mixing": {
+        "value": 0.0,
+        "units": "W m^-2",
+        "domain": "atmosphere_interface",
+    },
+    "upward_water_vapor_flux_in_air_due_to_boundary_layer_mixing": {
+        "value": 0.0,
+        "units": "kg m^-2 s^-1",
+        "domain": "atmosphere_interface",
+    },
+    "downward_eastward_momentum_flux_in_air_due_to_boundary_layer_mixing": {
+        "value": 0.0,
+        "units": "N m^-2",
+        "domain": "atmosphere_interface",
+    },
+    "downward_northward_momentum_flux_in_air_due_to_boundary_layer_mixing": {
+        "value": 0.0,
+        "units": "N m^-2",
+        "domain": "atmosphere_interface",
+    },
+    "boundary_layer_height": {"value": 0.0, "units": "m", "domain": "surface"},
     "surface_specific_humidity": {"value": 0.0, "units": "kg/kg", "domain": "surface"},
     "surface_evaporation_efficiency": {
         "value": 1.0,
@@ -1094,6 +1151,8 @@ default_values = {
         "value": 285.0, "units": "degK", "domain": "land_horizontal"},
     "runoff_rate": {
         "value": 0.0, "units": "m s^-1", "domain": "land_horizontal"},
+    "subsurface_runoff_rate": {
+        "value": 0.0, "units": "m s^-1", "domain": "land_horizontal"},
     "sea_surface_temperature": {
         "value": 300.0,
         "units": "degK",
@@ -1230,6 +1289,10 @@ def get_init_diagnostic(name, grid_state):
             return ConstantDefaultValue(
                 name, composition.get(name, 0.0), "dimensionless", domain="atmosphere"
             )
+    # A registered tracer climt has no default for starts at zero.
+    tracer_units = get_tracer_unit_dict()
+    if name in tracer_units:
+        return ConstantDefaultValue(name, 0.0, tracer_units[name], domain="atmosphere")
     # If it still isn't, raise an exception because we can't calculate it.
     raise NotImplementedError(
         "No initialization method for quantity name {}".format(name)

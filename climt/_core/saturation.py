@@ -19,7 +19,7 @@ from typing import NamedTuple
 import numpy as np
 from sympl import get_constant
 
-from .backend import jit_compile
+from .backend import jit_compile, jitable, prange
 from .condensibles import _rk_es_and_dlnes_dT, get_condensible_constants
 
 # The pure-Python body of the Rankine-Kirchhoff curve takes arrays.
@@ -79,6 +79,20 @@ def _es_ice(tc):
     return np.exp(43.4942 - 6545.8 / (tc + 278.0)) / (tc + 868.0) ** 2.0
 
 
+@jitable
+def huang_dlnes_liquid(tc):
+    """d ln e_s / dT of ``huang_es_liquid``, 1/K, from deg C, also on arrays.
+    Where the fit is held at its floor the caller takes 0."""
+    return 4924.99 / (tc + 237.1) ** 2 - 1.57 / (tc + 105.0)
+
+
+@jitable
+def huang_dlnes_ice(tc):
+    """d ln e_s / dT of ``huang_es_ice``, 1/K, from deg C, also on arrays.
+    Where the fit is held at its floor the caller takes 0."""
+    return 6545.8 / (tc + 278.0) ** 2 - 2.0 / (tc + 868.0)
+
+
 #: Saturation vapour pressure over liquid water, Pa, from deg C (floored).
 huang_es_liquid = jit_compile(cache=True)(_es_liquid)
 #: Saturation vapour pressure over ice, Pa, from deg C (floored).
@@ -136,8 +150,8 @@ def huang_q_sat_and_slope(T, p, params):
     if floored:
         dlnes_w, dlnes_i = 0.0, 0.0
     else:
-        dlnes_w = 4924.99 / (tc + 237.1) ** 2 - 1.57 / (tc + 105.0)
-        dlnes_i = 6545.8 / (tc + 278.0) ** 2 - 2.0 / (tc + 868.0)
+        dlnes_w = huang_dlnes_liquid(tc)
+        dlnes_i = huang_dlnes_ice(tc)
 
     es = f * es_w + (1.0 - f) * es_i
     des_dT = f * es_w * dlnes_w + (1.0 - f) * es_i * dlnes_i + df * (es_w - es_i)
@@ -146,6 +160,16 @@ def huang_q_sat_and_slope(T, p, params):
     if denom < 1.0:
         return params.epsilon * es, params.epsilon * des_dT
     return params.epsilon * es / denom, params.epsilon * p * des_dT / denom ** 2
+
+
+@jit_compile(cache=True, parallel=True)
+def huang_q_sat_and_slope_array(T, p, params):
+    """``huang_q_sat_and_slope`` at every point of two 2-D float arrays of one shape."""
+    q_sat, slope = np.empty(T.shape), np.empty(T.shape)
+    for j in prange(T.shape[1]):
+        for i in range(T.shape[0]):
+            q_sat[i, j], slope[i, j] = huang_q_sat_and_slope(T[i, j], p[i, j], params)
+    return q_sat, slope
 
 
 def huang_q_sat(temperature, air_pressure, params):

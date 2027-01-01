@@ -116,6 +116,35 @@ def test_turbulent_derivative_split():
     assert result.returncode == 1, f"grep exited {result.returncode}: {result.stderr}"
 
 
+def test_flux_names_are_registered():
+    """The fluxes between layers that the YSU boundary layers report, and the
+    heating rates and layer depth that components pass on by name."""
+    from climt._components.ysu_boundary_layer import interface
+
+    units = {
+        interface.SENSIBLE_FLUX: "W m^-2",
+        interface.VAPOUR_FLUX: "kg m^-2 s^-1",
+        interface.EASTWARD_FLUX: "N m^-2",
+        interface.NORTHWARD_FLUX: "N m^-2",
+    }
+    assert set(units) == {
+        "upward_sensible_heat_flux_in_air_due_to_boundary_layer_mixing",
+        "upward_water_vapor_flux_in_air_due_to_boundary_layer_mixing",
+        "downward_eastward_momentum_flux_in_air_due_to_boundary_layer_mixing",
+        "downward_northward_momentum_flux_in_air_due_to_boundary_layer_mixing",
+    }
+    expected = {name: (0.0, unit, "atmosphere_interface") for name, unit in units.items()}
+    for band in ("longwave", "shortwave"):
+        expected["air_temperature_tendency_from_" + band] = (0.0, "degK day^-1", "atmosphere")
+    expected["boundary_layer_height"] = (0.0, "m", "surface")
+    for name, (value, unit, domain) in expected.items():
+        entry = default_values[name]
+        assert (entry["value"], entry["units"], entry["domain"]) == (value, unit, domain), name
+    assert "air_temperature_tendency_from_longwave" in (
+        climt.GrayLongwaveRadiation().diagnostic_properties)
+    assert "boundary_layer_height" in climt.SimpleBoundaryLayer().diagnostic_properties
+
+
 def test_surface_evaporation_efficiency_registered():
     name = "surface_evaporation_efficiency"
     assert name in default_values

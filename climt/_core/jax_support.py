@@ -6,6 +6,8 @@ stays JAX-free whether or not JAX is installed.
 
 import sys
 
+import numpy as np
+
 
 class JaxPrecisionError(RuntimeError):
     """Raised when a JAX kernel is called with 64-bit precision disabled."""
@@ -44,6 +46,22 @@ def require_x64(*arrays) -> None:
                 'jax.config.update("jax_enable_x64", True), and do not pass an '
                 "explicit lower-precision dtype."
             )
+
+
+def array_namespace(*arrays):
+    """``jax.numpy`` if any of ``arrays`` is a JAX array, else NumPy."""
+    if not any(map(is_jax_array, arrays)):
+        return np
+    require_x64(*arrays)
+    import jax.numpy as jnp
+    return jnp
+
+
+def numpy_unless_declared(cls) -> None:
+    """Call from ``__init_subclass__``: a subclass with its own ``array_call`` has no JAX path unless it sets
+    ``has_jax_kernel = True`` itself, instead of inheriting the claim."""
+    if "array_call" in vars(cls) and "has_jax_kernel" not in vars(cls):
+        cls.has_jax_kernel = False
 
 
 def count_jaxpr_equations(function, *args) -> int:

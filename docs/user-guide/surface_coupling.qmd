@@ -75,8 +75,8 @@ matrix sums to one and its inverse has no negative elements, so $0 < \gamma \le 
 equals 1 when there is no mixing out of the lowest layer, and it is small when strong
 turbulence carries the heat upward within the step.
 
-Humidity is diffused with the same matrix, so an evaporation rate $E$ (kg m⁻² s⁻¹) moves
-the lowest layer's specific humidity by the same rule,
+`SimpleBoundaryLayer` and `StableBoundaryLayer` diffuse humidity with the same matrix, so an
+evaporation rate $E$ (kg m⁻² s⁻¹) moves the lowest layer's specific humidity by the same rule,
 $q_1^{n+1} = q_1^{*} + \gamma\,g\,\Delta t\,E/\Delta p_0$. One number per column therefore
 describes the air's response to both fluxes:
 
@@ -87,6 +87,12 @@ $$
 
 This is what the boundary layer reports. It is computed with one extra tridiagonal solve
 of the matrix the boundary layer already has.
+
+[`YSUBoundaryLayer`](ysu_boundary_layer.qmd) is the exception. In a convective layer its
+diffusivity for vapour is smaller than that for heat, so the two matrices differ. It reports the
+$R$ of heat, and the lowest layer's humidity answers more than $R$ says, by a quarter in the
+columns of the tests. This changes how close to implicit the step is for evaporation. It changes
+no budget, because the air takes the flux it is given, and no steady state, where $R$ cancels.
 
 The boundary layer also reports what the flux it applied in this call added to its lowest
 layer, the two increments
@@ -390,7 +396,7 @@ they have not been checked against the papers.)
 
 | Where | Keyword | Meaning |
 |---|---|---|
-| `SimpleBoundaryLayer`, `StableBoundaryLayer` | `surface_fluxes="external"`, `report_air_response=True` | Take the flux in the state as a prescribed flux and report `air_response_resistance_to_surface_flux` ($R$, m² s kg⁻¹, registry default 0) and the two increments of the flux they applied, `air_temperature_response_to_surface_flux` ($R H/c_p$, K) and `specific_humidity_response_to_surface_flux` ($R E$, kg kg⁻¹), both with registry default 0 (neutral). `report_air_response=True` with any other `surface_fluxes` raises `ValueError`. $R = \gamma g\Delta t/\Delta p_0$, with $\gamma$ from one extra call of the diffusion solve. |
+| `SimpleBoundaryLayer`, `StableBoundaryLayer`, `YSUBoundaryLayer` | `surface_fluxes="external"`, `report_air_response=True` | Take the flux in the state as a prescribed flux and report `air_response_resistance_to_surface_flux` ($R$, m² s kg⁻¹, registry default 0) and the two increments of the flux they applied, `air_temperature_response_to_surface_flux` ($R H/c_p$, K) and `specific_humidity_response_to_surface_flux` ($R E$, kg kg⁻¹), both with registry default 0 (neutral). `report_air_response=True` with any other `surface_fluxes` raises `ValueError`. $R = \gamma g\Delta t/\Delta p_0$, with $\gamma$ from one extra call of the diffusion solve. |
 | `SecondBEST` | `implicit_surface_flux=True, air_response=True` | The land model computes its fluxes itself, with $R$ in series and $T_1^{*}$, $q_1^{*}$ for the air; $\beta$ from the potential evaporation against the state's $q_1$ (section 6). `air_response=True` makes $R$ and the two increments inputs, and needs `implicit_surface_flux=True`. |
 | `LandIceSurface` | `implicit_fluxes=True, air_response=True` | The same for the ice sheet. |
 | `CoupledSurface` | `air_response=True` | The bulk fluxes of surfaces it computes (`fluxes="bulk"` or `"implicit"`) include $R$ and use $T_1^{*}$, $q_1^{*}$, all read from the state. It refuses a `fluxes="model"` surface that cannot take $R$ (`BucketHydrology` computes its own flux without it). |
@@ -471,7 +477,7 @@ reaches 257.2 K and then cools steadily. The two runs differ by up to 12.6 K in 
 - The emitted longwave stays at the skin temperature of the last radiation call. Over thick ice or
   snow in calm air that is unstable; see
   [what is implicit at the skin](sea_land_ice.qmd#what-is-implicit-at-the-skin-and-calm-air).
-- A bone-dry `SecondBEST` soil still evaporates about 10⁻²² kg kg⁻¹, because of its existing
+- With `soil_water="fixed"`, a bone-dry `SecondBEST` soil still evaporates about 10⁻²¹ kg kg⁻¹, because of its
   wetness clamp at 10⁻³.
 - `SeaIce` in `CoupledSurface` on a default state fails, because
   `height_on_ice_interface_levels` is 1-D in the registry and `SeaIce` declares it on the

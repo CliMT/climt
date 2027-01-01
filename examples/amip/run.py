@@ -1,4 +1,4 @@
-"""Earth AMIP on JAX: observed SST, bucket land, land ice, topography and clouds.
+"""Earth AMIP on JAX: observed SST, land with a bucket or a soil, land ice, topography and clouds.
 
 Usage::
 
@@ -13,9 +13,17 @@ One compiled ``climt.build_gcm`` model at 95x48, 10 minute steps. In order:
 on the sea (bulk fluxes), ``BucketHydrology`` on land and ``LandIceSurface`` on
 Antarctica and Greenland (their own fluxes).
 
-Gases: the CO2 of CORK's longwave is ``settings.GAS_MOLE_FRACTIONS``'s. CORK's
-Earth tables have no O3, CH4 or N2O (nor CFCs), and the shortwave's CO2 is fixed
-at 376 ppm, so changing CO2 changes the longwave only.
+``--land second-best`` puts ``SecondBEST`` on land instead: a soil of clay with ``--soil-levels`` layers over
+2 m (20: 0.1 m each), which rain wets and evaporation dries. It starts at the initial surface temperature with
+half of its pores full of water. The albedo of land stays the AMIP's, so that the runs differ in the soil, and in
+the drag that belongs to it: ``SurfaceLayerDrag`` instead of the bucket's constant 0.0011. The store then also
+holds the soil's water, ice and temperature and its water budget (see ``make_plan``).
+
+The physics is built in ``examples/amip/physics.py``, which
+``examples/simcloud_test/amip_runs.py --radiation cork`` also uses.
+
+Gases: ``settings.GAS_MOLE_FRACTIONS``, of which CORK's shortwave table reads CO2 and CH4 and
+the longwave table CO2; the shortwave also has O3 and O2, climt's default profiles.
 
 The run is written to one ``climt.io`` store, ``<out>/amip_nz<nz>``: daily
 global and zonal means, monthly mean maps, and a checkpoint every 30 days.
@@ -45,7 +53,6 @@ import time
 from typing import NamedTuple
 
 import numpy as np
-import sympl
 import xarray as xr
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -60,9 +67,12 @@ from climt.io import (  # noqa: E402
     Derived,
     Every,
     GlobalMean,
+    Mean,
     Monthly,
+    Output,
     OutputPlan,
-    TimeMean,
+    Sample,
+    Transform,
     ZonalMean,
     open_run,
 )
@@ -72,9 +82,8 @@ from examples.amip.initial_state import (  # noqa: E402
     set_gases,
     set_surface_albedo,
 )
+from examples.amip.physics import CORK_ALBEDOS, make_physics, set_constants  # noqa: E402
 
-SW_TABLE = "earth_low_res_sw"
-LW_TABLE = "earth_low_res_lw"
 SST_PATH = os.path.join(os.path.dirname(climt.__file__), "_data", "data_ocean",
                         "earth_sst_climatology_1deg.nc")
 # The driver filters the topography (make_setup), so the dynamics must not.
@@ -82,6 +91,7 @@ DYCORE_OPTIONS = dict(number_of_damped_levels=settings.DAMPED_LEVELS,
                       damping_timescale=settings.DAMPING_DAYS * 86400.0,
                       topography_filter_factor=None)
 BACKENDS = ("jax", "numba")
+LANDS = ("bucket", "second-best")
 
 
 class Setup(NamedTuple):
@@ -92,48 +102,43 @@ class Setup(NamedTuple):
     surface: CoupledSurface
 
 
-def _set_constants():
-    """climt's Earth profile (its rotation rate is not rounded, sympl's is),
-    then this run's solar constant and atmospheric mass. All global."""
-    climt.load_atmospheric_properties("earth")
-    sympl.set_constant("stellar_irradiance", settings.SOLAR_CONSTANT, "W m^-2")
-    sympl.set_constant("reference_air_pressure", settings.REFERENCE_SURFACE_PRESSURE, "Pa")
+def make_land(land):
+    """The model of the ``"land"`` cells, one of ``LANDS``."""
+    if land == "bucket":
+        return climt.BucketHydrology(soil_moisture_max=settings.SOIL_MOISTURE_MAX,
+                                     minimum_wind_speed=settings.MINIMUM_WIND_SPEED)
+    if land == "second-best":
+        # without BareSoilAlbedo: the state keeps the AMIP's albedo of land
+        return climt.SecondBEST(
+            diagnostics=[climt.SoilProperties(),
+                         climt.SurfaceLayerDrag(minimum_wind_speed=settings.MINIMUM_WIND_SPEED)],
+            minimum_wind_speed=settings.MINIMUM_WIND_SPEED)
+    raise ValueError(f"land must be one of {LANDS}, got {land!r}")
 
 
-def make_physics(nx, ny, qcl_val):
-    diagnostics = [
-        climt.KeplerInstellation(),
-        climt.LagrangianPressureTendency(ny=ny, nx=nx),
-        climt.SimCloud(qcl_val=qcl_val),
-        climt.CorkCloudOptics(),
-    ]
-    tendencies = [
-        sympl.UpdateFrequencyWrapper(
-            climt.CorkShortwaveRadiation(optics="correlated_k", table=SW_TABLE),
-            settings.RADIATION_TIME_STEP),
-        sympl.UpdateFrequencyWrapper(
-            climt.CorkLongwaveRadiation(optics="correlated_k", table=LW_TABLE),
-            settings.RADIATION_TIME_STEP),
-        sympl.TimeDifferencingWrapper(climt.HuangCondensation()),
-        climt.EmanuelConvectionPython(minimum_convecting_layer=settings.CONVECTION_MIN_LAYER),
-        sympl.TimeDifferencingWrapper(climt.StableBoundaryLayer(surface_fluxes="external")),
-    ]
-    return diagnostics, tendencies
+def set_land(state, model):
+    """The initial state of the land model, in place."""
+    if isinstance(model, climt.BucketHydrology):
+        state["lwe_thickness_of_soil_moisture_content"].values[:] = settings.SOIL_MOISTURE_MAX
+        state["soil_layer_thickness"].values[:] = settings.SOIL_LAYER_THICKNESS
+        return
+    state["soil_type"].values[:] = settings.SOIL_TYPE
+    porosity = climt.SoilProperties()(state)["soil_porosity"].values
+    state["soil_liquid_water_content"].values[:] = settings.INITIAL_SOIL_SATURATION * porosity
+    state["soil_ice_content"].values[:] = 0.0
+    state["soil_temperature"].values[:] = settings.INITIAL_SURFACE_TEMPERATURE
 
 
-def make_surface(sst, land_ice_levels):
+def make_surface(sst, land_ice_levels, land="bucket"):
     """``interval=None`` on all three: every surface is called every step."""
     return CoupledSurface([
         Surface(climt.DataOcean(sst_dataset=sst, compute_fluxes=False), "sea"),
-        Surface(climt.BucketHydrology(soil_moisture_max=settings.SOIL_MOISTURE_MAX,
-                                      minimum_wind_speed=settings.MINIMUM_WIND_SPEED),
-                "land", fluxes="model"),
+        Surface(make_land(land), "land", fluxes="model"),
         Surface(climt.LandIceSurface(levels=land_ice_levels,
                                      albedo=settings.ALBEDO_VALUES["land_ice"],
                                      implicit_fluxes=True,
                                      minimum_wind_speed=settings.MINIMUM_WIND_SPEED,
-                                     # the one surface albedo CORK reads
-                                     albedo_names=("surface_albedo_for_direct_shortwave",)),
+                                     albedo_names=CORK_ALBEDOS),
                 "land_ice", fluxes="model"),
     ], minimum_wind_speed=settings.MINIMUM_WIND_SPEED)
 
@@ -147,24 +152,26 @@ def check_land_ice_height(state, land_ice):
             f"land ice of {height.max():g} m exceeds the maximum of {maximum:g} m")
 
 
-def make_setup(nx=95, ny=48, nz=28, qcl_val=settings.CORK_QCL_VAL, start=datetime(2000, 1, 1),
-               sst=None, land_mask=None, land_ice_levels=2000):
+def make_setup(nx=95, ny=48, nz=28, qcl_val=settings.SIMCLOUD_QCL_VAL, start=datetime(2000, 1, 1),
+               sst=None, land_mask=None, land_ice_levels=2000, land="bucket",
+               soil_levels=settings.SOIL_LEVELS):
     """Set the constants, build the components and the initial state.
 
     The state is that of ``amip_runs.py``'s ``fresh_state``: isothermal, the
     surface pressure in balance with the (Hoskins-filtered) topography, full
-    buckets, the land ice's initial columns, and the surfaces primed (so the
+    buckets (or a soil half full, with ``land="second-best"``), the land ice's initial columns, and the surfaces primed (so the
     sea has its first SST).
     """
     from gfs_dynamical_core.component_jax import GFSDynamicsJAX
     from gfs_dynamical_core.topography import hoskins_filter
 
-    _set_constants()
+    set_constants()
     diagnostics, tendencies = make_physics(nx, ny, qcl_val)
-    surface = make_surface(SST_PATH if sst is None else sst, land_ice_levels)
+    surface = make_surface(SST_PATH if sst is None else sst, land_ice_levels, land)
     land_mask = climt.LandMask() if land_mask is None else land_mask
 
-    grid = climt.get_grid(nx=nx, ny=ny, nz=nz)
+    soil = {} if land == "bucket" else {"n_soil_interface_levels": soil_levels}
+    grid = climt.get_grid(nx=nx, ny=ny, nz=nz, **soil)
     dycore = GFSDynamicsJAX(tendencies, **DYCORE_OPTIONS)
     state = climt.get_default_state([dycore], grid_state=grid)
     models = [s.model for s in surface.surfaces]
@@ -176,8 +183,7 @@ def make_setup(nx=95, ny=48, nz=28, qcl_val=settings.CORK_QCL_VAL, start=datetim
     state["time"] = start
     state["surface_temperature"].values[:] = settings.INITIAL_SURFACE_TEMPERATURE
     state["specific_humidity"].values[:] = settings.INITIAL_SPECIFIC_HUMIDITY
-    state["lwe_thickness_of_soil_moisture_content"].values[:] = settings.SOIL_MOISTURE_MAX
-    state["soil_layer_thickness"].values[:] = settings.SOIL_LAYER_THICKNESS
+    set_land(state, surface.surfaces[1].model)
     state["surface_longwave_emissivity"].values[:] = 1.0
     state.update(land_mask(state))
 
@@ -200,13 +206,15 @@ def make_setup(nx=95, ny=48, nz=28, qcl_val=settings.CORK_QCL_VAL, start=datetim
     return Setup(state, diagnostics, tendencies, surface)
 
 
-def build_amip(nx=95, ny=48, nz=28, dt_minutes=10, backend="jax", qcl_val=settings.CORK_QCL_VAL,
-               start=datetime(2000, 1, 1), sst=None, land_mask=None, land_ice_levels=2000):
+def build_amip(nx=95, ny=48, nz=28, dt_minutes=10, backend="jax", qcl_val=settings.SIMCLOUD_QCL_VAL,
+               start=datetime(2000, 1, 1), sst=None, land_mask=None, land_ice_levels=2000,
+               land="bucket", soil_levels=settings.SOIL_LEVELS):
     """The compiled AMIP model and its initial state.
 
     ``sst`` is a path or Dataset for ``DataOcean`` (default: climt's Earth
     climatology); ``land_mask`` is a ``LandMask`` (default: climt's Earth
-    geography and topography). The constants set here are global.
+    geography and topography). ``land`` is one of ``LANDS``; ``soil_levels`` is
+    the number of layers of the soil of ``"second-best"``. The constants set here are global.
     """
     if backend not in BACKENDS:
         raise ValueError(f"backend must be one of {BACKENDS}, got {backend!r}")
@@ -218,7 +226,8 @@ def build_amip(nx=95, ny=48, nz=28, dt_minutes=10, backend="jax", qcl_val=settin
 
     jax.config.update("jax_enable_x64", True)
     setup = make_setup(nx=nx, ny=ny, nz=nz, qcl_val=qcl_val, start=start, sst=sst,
-                       land_mask=land_mask, land_ice_levels=land_ice_levels)
+                       land_mask=land_mask, land_ice_levels=land_ice_levels, land=land,
+                       soil_levels=soil_levels)
     model = climt.build_gcm(
         setup.state,
         timestep=timedelta(minutes=dt_minutes),
@@ -266,15 +275,60 @@ SCALAR_FIELDS = ("surface_temperature", "surface_air_pressure", "convective_prec
                  "stratiform_precipitation_rate", "surface_upward_latent_heat_flux",
                  "surface_upward_sensible_heat_flux") + DERIVED
 GLOBAL_MEANS = "time_mean_1d_global_mean"
+ZONAL_MEANS = "time_mean_1d_zonal_mean"
+MONTHLY_MAPS = "time_mean_monthly"
 
 
-def make_plan(run_dir, checkpoint_every=timedelta(days=30), resume=None):
-    """Daily global and zonal means, monthly mean maps and checkpoints."""
-    daily = Every(days=1)
+# ---- the soil of --land second-best ----
+
+class OnLand(Transform):
+    """The cells of ``SecondBEST``, NaN elsewhere: a ``GlobalMean`` after it is the mean over land."""
+    requires = ("soil_porosity",)       # one of its diagnostics; the coupler leaves 0 on the cells it does not own
+    gives_nan = True
+
+    def cell_methods(self):
+        return "area: where land"
+
+    def apply(self, field, xp, soil_porosity):
+        return xp.where(soil_porosity > 0.0, field, xp.nan)
+
+
+def _soil_water(xp, soil_liquid_water_content, soil_ice_content, height_on_soil_interface_levels):
+    z = height_on_soil_interface_levels
+    thickness = xp.abs(z[1] - z[0]) if z.shape[0] > 1 else 0.5      # of a layer, as SecondBEST has it
+    return (soil_liquid_water_content + soil_ice_content).sum(axis=0) * thickness
+
+
+SOIL_WATER = Derived("soil_water_storage", "m", ("lat", "lon"),
+                     ("soil_liquid_water_content", "soil_ice_content", "height_on_soil_interface_levels"),
+                     _soil_water)
+SOIL_FIELDS = ("soil_liquid_water_content", "soil_ice_content", "soil_temperature", SOIL_WATER,
+               "evaporation_rate", "runoff_rate", "subsurface_runoff_rate")
+LAND_MEANS = "time_mean_1d_land_mean"
+LAND_ENDS = "end_of_1d_land_mean"
+MONTH_ENDS = "end_of_month"
+
+
+def make_plan(run_dir, checkpoint_every=timedelta(days=30), resume=None, land="bucket"):
+    """Daily global and zonal means, monthly mean maps and checkpoints.
+
+    With ``land="second-best"`` also the soil: daily means over land, and maps. Its water at the end of each day
+    and month closes the budget, storage now - storage before = (rain - evaporation - runoff - subsurface runoff)
+    times the length of the day or month: over land from day to day, in each column from month to month."""
+    daily_mean = Mean(Every(days=1))
+    soil, soil_fields = [], ()
+    if land == "second-best":
+        soil_fields = SOIL_FIELDS
+        soil = [
+            Output(LAND_MEANS, SCALAR_FIELDS + SOIL_FIELDS, [OnLand(), GlobalMean(), daily_mean]),
+            Output(LAND_ENDS, [SOIL_WATER], [OnLand(), GlobalMean(), Sample(Every(days=1))]),
+            Output(MONTH_ENDS, [SOIL_WATER], [Sample(Monthly())]),
+        ]
     return OutputPlan(run_dir, [
-        TimeMean(PROFILE_FIELDS + SCALAR_FIELDS, emit=daily, reduce=GlobalMean()),
-        TimeMean(PROFILE_FIELDS + ("latitude",), emit=daily, reduce=ZonalMean()),
-        TimeMean(SCALAR_FIELDS, emit=Monthly()),
+        Output(GLOBAL_MEANS, PROFILE_FIELDS + SCALAR_FIELDS, [GlobalMean(), daily_mean]),
+        Output(ZONAL_MEANS, PROFILE_FIELDS + ("latitude",), [ZonalMean(), daily_mean]),
+        Output(MONTHLY_MAPS, SCALAR_FIELDS + soil_fields, [Mean(Monthly())]),
+        *soil,
         Checkpoint(Every(seconds=int(checkpoint_every.total_seconds()))),
     ], resume=resume)
 
@@ -293,7 +347,8 @@ def _write_attributes(run_dir: Path, attrs: dict, resume: bool) -> None:
     """
     path = run_dir / "attributes.json"
     if resume and path.exists():
-        saved = json.loads(path.read_text())
+        # a record from before the choice of land is one of a run with the bucket
+        saved = {"land": "bucket", "soil_levels": None, **json.loads(path.read_text())}
         for name, value in attrs.items():
             if saved.get(name) != value:
                 raise ValueError(f"--resume: {run_dir} has {name}={saved.get(name)!r}, "
@@ -323,21 +378,23 @@ def _report(model, run_dir, day, t0):
 
 
 def run(years, nx=95, ny=48, nz=28, dt_minutes=10, backend="jax", out=DEFAULT_OUT, resume=False,
-        qcl_val=settings.CORK_QCL_VAL, start=datetime(2000, 1, 1), land_ice_levels=2000,
-        report_every=10, sst=None):
+        qcl_val=settings.SIMCLOUD_QCL_VAL, start=datetime(2000, 1, 1), land_ice_levels=2000,
+        report_every=10, sst=None, land="bucket", soil_levels=settings.SOIL_LEVELS):
     """Run to ``start`` + round(365 ``years``) days; return the store's path."""
     days = round(365 * years)
     if days < 1:
         raise ValueError(f"years must give at least one day, got {years}")
     model, state = build_amip(nx=nx, ny=ny, nz=nz, dt_minutes=dt_minutes, backend=backend,
                               qcl_val=qcl_val, start=start, sst=sst,
-                              land_ice_levels=land_ice_levels)
+                              land_ice_levels=land_ice_levels, land=land, soil_levels=soil_levels)
     run_dir = Path(out) / f"amip_nz{nz}"
     _write_attributes(run_dir, dict(
         nx=nx, ny=ny, nz=nz, dt_minutes=float(dt_minutes), qcl_val=float(qcl_val),
-        start=start.isoformat(), land_ice_levels=land_ice_levels,
-        sst=str(SST_PATH if sst is None else sst)), resume)
-    plan = make_plan(run_dir, resume="latest" if resume else None)
+        **settings.SIMCLOUD_CRITICAL_HUMIDITY, damped_levels=settings.DAMPED_LEVELS,
+        damping_days=settings.DAMPING_DAYS, start=start.isoformat(), land_ice_levels=land_ice_levels,
+        sst=str(SST_PATH if sst is None else sst),
+        land=land, soil_levels=None if land == "bucket" else soil_levels), resume)
+    plan = make_plan(run_dir, resume="latest" if resume else None, land=land)
     end = start + timedelta(days=days)
     model.run_until(start, outputs=plan)     # no steps: restores from a checkpoint
     if model.time != start:
@@ -371,8 +428,11 @@ def main(argv=None):
     parser.add_argument("--nx", type=int, default=95)
     parser.add_argument("--ny", type=int, default=48)
     parser.add_argument("--dt", type=float, default=10, dest="dt_minutes")
-    parser.add_argument("--qcl-val", type=float, default=settings.CORK_QCL_VAL)
+    parser.add_argument("--qcl-val", type=float, default=settings.SIMCLOUD_QCL_VAL)
     parser.add_argument("--land-ice-levels", type=int, default=2000)
+    parser.add_argument("--land", default="bucket", choices=LANDS)
+    parser.add_argument("--soil-levels", type=int, default=settings.SOIL_LEVELS,
+                        help="layers of the soil over 2 m, with --land second-best")
     parser.add_argument("--report-every", type=int, default=10)
     return run(**vars(parser.parse_args(argv)))
 

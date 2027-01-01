@@ -1,8 +1,8 @@
 """OutputPlan driven by the JAX column and GCM builders.
 
 The JAX path runs one jitted ``lax.scan`` per stretch (climt/io/_jax.py): the
-model steps, the device analyses update on their sample schedules with
-``lax.cond``, host analyses get preallocated buffers, and the stretch's emits
+model steps, each output's time steps advance under ``lax.cond``,
+host steps get preallocated buffers, and the stretch's emits
 are computed inside the same function.  These tests check it against the numba
 builder, against the plan's own bookkeeping, and under ``jax.grad``.
 """
@@ -22,7 +22,7 @@ import jax.numpy as jnp  # noqa: E402
 
 import climt  # noqa: E402
 from climt.io import (  # noqa: E402
-    Every, GlobalMean, HostAnalysis, OutputPlan, PressureLevels, Snapshot, TimeMean,
+    Checkpoint, Every, GlobalMean, HostStep, Mean, Output, OutputPlan, PressureLevels, Sample,
     ZonalMean, open_run)
 from tests.column_demo_cases import demo_components, demo_state  # noqa: E402
 from tests.jax_cases import planet as planet_context  # noqa: E402
@@ -68,11 +68,12 @@ def jax_column():
 
 def _matching_plan(root):
     return OutputPlan(root, [
-        TimeMean(["air_temperature", "surface_temperature"], emit=Every(days=1)),
-        TimeMean(["air_temperature"], emit=Every(days=1), sample=Every(hours=1),
-                 name="hourly_sampled_mean"),
-        Snapshot(["air_temperature", "specific_humidity"], emit=Every(hours=6)),
-        TimeMean(["air_temperature"], emit=Every(days=1), reduce=GlobalMean()),
+        Output("time_mean_1d", ["air_temperature", "surface_temperature"], [Mean(Every(days=1))]),
+        Output("hourly_sampled_mean", ["air_temperature"],
+               [Sample(Every(hours=1)), Mean(Every(days=1))]),
+        Output("snapshot_6h", ["air_temperature", "specific_humidity"], [Sample(Every(hours=6))]),
+        Output("time_mean_1d_global_mean", ["air_temperature"],
+               [GlobalMean(), Mean(Every(days=1))]),
     ])
 
 
@@ -136,9 +137,10 @@ def test_static_field_is_available(tmp_path):
     assert model.static_specs["latitude"].dims == ("lat", "lon")
     assert model.static_specs["latitude"].units == "degrees_north"
     plan = OutputPlan(None, [
-        TimeMean(["air_temperature"], emit=Every(hours=6)),
-        TimeMean(["air_temperature"], emit=Every(hours=6), reduce=GlobalMean()),
-        Snapshot(["latitude"], emit=Every(hours=6)),
+        Output("time_mean_6h", ["air_temperature"], [Mean(Every(hours=6))]),
+        Output("time_mean_6h_global_mean", ["air_temperature"],
+               [GlobalMean(), Mean(Every(hours=6))]),
+        Output("snapshot_6h", ["latitude"], [Sample(Every(hours=6))]),
     ])
     model.run(72, outputs=plan)
     plan.close()
@@ -156,22 +158,23 @@ def test_static_field_is_available(tmp_path):
 @pytest.mark.jax
 def test_missing_field_raises_before_any_step():
     model = jax_column()
-    plan = OutputPlan(None, [Snapshot(["sea_ice_thickness"], emit=Every(hours=1))])
+    plan = OutputPlan(None, [Output("snapshot_1h", ["sea_ice_thickness"],
+                                    [Sample(Every(hours=1))])])
     with pytest.raises(KeyError, match="snapshot_1h: sea_ice_thickness is not in the model"):
         model.run(6, outputs=plan)
     assert model.step_index == 0
 
 
-class SixHourly(HostAnalysis):
-    """Records every sample of its first input it is given."""
+class SixHourly(HostStep):
+    """Records every sample of its first field it is given."""
 
     def init(self, specs):
-        self.spec = specs[self.field_names[0]]
+        self.name, self.spec = next(iter(specs.items()))
         self.seen = []
         return 0
 
     def update(self, carry, fields, time):
-        self.seen.append((time, np.array(fields[self.field_names[0]])))
+        self.seen.append((time, np.array(fields[self.name])))
         return carry + 1
 
     def emit(self, carry, time):
@@ -183,8 +186,10 @@ def test_only_emitted_arrays_cross():
     from climt.io._jax import make_stretch_kernel
 
     model = jax_column()
-    tracker = SixHourly(["air_temperature"], emit=Every(days=1), sample=Every(hours=6))
-    plan = OutputPlan(None, [TimeMean(["air_temperature"], emit=Every(days=1)), tracker])
+    tracker = Output("six_hourly_1d", ["air_temperature"],
+                     [Sample(Every(hours=6)), SixHourly(Every(days=1))])
+    plan = OutputPlan(None, [Output("time_mean_1d", ["air_temperature"],
+                                    [Mean(Every(days=1))]), tracker])
     statics = {**model.static_fields, **model._static_raw}
     plan.bind({**model.static_specs, **model.specs}, model.time, DT, 0, jnp,
               fields={**statics, **model.state})
@@ -216,7 +221,7 @@ def test_only_emitted_arrays_cross():
 @pytest.mark.jax
 def test_compiled_kernels_are_reused_across_stretches():
     model = jax_column()
-    plan = OutputPlan(None, [TimeMean(["air_temperature"], emit=Every(days=1))])
+    plan = OutputPlan(None, [Output("time_mean_1d", ["air_temperature"], [Mean(Every(days=1))])])
     model.run(3 * 144, outputs=plan)
     plan.close()
     assert len(plan.results["time_mean_1d"]) == 3
@@ -226,9 +231,10 @@ def test_compiled_kernels_are_reused_across_stretches():
 @pytest.mark.jax
 def test_two_runs_with_one_plan_equal_one_run():
     a, b = jax_column(), jax_column()
-    plans = [OutputPlan(None, [TimeMean(["air_temperature"], emit=Every(hours=12),
-                                        sample=Every(minutes=30)),
-                               Snapshot(["surface_temperature"], emit=Every(hours=2))])
+    plans = [OutputPlan(None, [Output("time_mean_12h", ["air_temperature"],
+                                      [Sample(Every(minutes=30)), Mean(Every(hours=12))]),
+                               Output("snapshot_2h", ["surface_temperature"],
+                                      [Sample(Every(hours=2))])])
              for _ in range(2)]
     a.run(36, outputs=plans[0])          # 6 h: half of the first 12 h mean
     a.run(108, outputs=plans[0])
@@ -253,7 +259,8 @@ def test_grad_through_a_monthly_mean():
     respect to the slab's mixed-layer depth, through run_function."""
     with planet_context("earth"):
         model = demo_column("jax")
-        plan = OutputPlan(None, [TimeMean(["surface_temperature"], emit=Every(days=2))])
+        plan = OutputPlan(None, [Output("time_mean_2d", ["surface_temperature"],
+                                        [Mean(Every(days=2))])])
         f = model.run_function(288, plan)
         assert f.emit_times == {"time_mean_2d": [datetime(2000, 1, 3)]}
         p0 = model.params["CodronOcean"]["mixed_layer_depth"]
@@ -285,11 +292,12 @@ def test_grad_through_a_monthly_mean():
 @pytest.mark.jax
 def test_run_function_carries_and_emits(tmp_path):
     model = jax_column()
-    plan = OutputPlan(None, [TimeMean(["air_temperature"], emit=Every(hours=6)),
-                             Snapshot(["surface_temperature"], emit=Every(hours=2))])
+    plan = OutputPlan(None, [Output("time_mean_6h", ["air_temperature"], [Mean(Every(hours=6))]),
+                             Output("snapshot_2h", ["surface_temperature"],
+                                    [Sample(Every(hours=2))])])
     f = model.run_function(72, plan)
     state, carry, emitted = f(model.state, model.params, None)
-    assert set(carry) == {"model", "analyses"}
+    assert set(carry) == {"model", "outputs"}
     assert emitted["time_mean_6h"]["air_temperature"].shape == (2, 25, 1, 1)
     np.testing.assert_array_equal(emitted["time_mean_6h"]["n_samples"], [36, 36])
     assert emitted["snapshot_2h"]["surface_temperature"].shape == (6, 1, 1)
@@ -297,8 +305,9 @@ def test_run_function_carries_and_emits(tmp_path):
 
     # Same numbers as run() with the same plan.
     other = jax_column()
-    ref = OutputPlan(None, [TimeMean(["air_temperature"], emit=Every(hours=6)),
-                            Snapshot(["surface_temperature"], emit=Every(hours=2))])
+    ref = OutputPlan(None, [Output("time_mean_6h", ["air_temperature"], [Mean(Every(hours=6))]),
+                            Output("snapshot_2h", ["surface_temperature"],
+                                   [Sample(Every(hours=2))])])
     other.run(72, outputs=ref)
     ref.close()
     stacked = np.stack([x["air_temperature"] for _, _, x in ref.results["time_mean_6h"]])
@@ -308,22 +317,17 @@ def test_run_function_carries_and_emits(tmp_path):
         np.testing.assert_array_equal(np.asarray(state[name]), np.asarray(other.state[name]))
 
 
-class _FakeCheckpoint:
-    on = "checkpoint"
-    name = "checkpoint"
-
-
 @pytest.mark.jax
 def test_run_function_refuses_what_it_cannot_return(tmp_path):
     model = jax_column()
-    host = SixHourly(["air_temperature"], emit=Every(days=1))
-    with pytest.raises(ValueError, match="host analysis"):
+    host = Output("six_hourly_1d", ["air_temperature"], [SixHourly(Every(days=1))])
+    with pytest.raises(ValueError, match="host step"):
         model.run_function(6, OutputPlan(None, [host]))
     with pytest.raises(ValueError, match="in-memory"):
-        model.run_function(6, OutputPlan(tmp_path, [TimeMean(["air_temperature"],
-                                                             emit=Every(hours=1))]))
-    plan = OutputPlan(None, [TimeMean(["air_temperature"], emit=Every(hours=1))])
-    plan.analyses = plan.analyses + (_FakeCheckpoint(),)
+        model.run_function(6, OutputPlan(tmp_path, [Output("time_mean_1h", ["air_temperature"],
+                                                           [Mean(Every(hours=1))])]))
+    plan = OutputPlan(None, [Output("time_mean_1h", ["air_temperature"], [Mean(Every(hours=1))])])
+    plan.entries = plan.entries + (Checkpoint(Every(hours=1)),)
     with pytest.raises(ValueError, match="Checkpoint"):
         model.run_function(6, plan)
     # A list keeps the old behaviour.
@@ -335,20 +339,21 @@ def test_run_function_refuses_what_it_cannot_return(tmp_path):
 def test_host_tracker_receives_pressure_level_slices(tmp_path):
     with planet_context("earth"):
         model = demo_column("jax", surface=False)
-        tracker = SixHourly(["northward_wind"], levels=PressureLevels([30000.0]),
-                            sample=Every(hours=6), emit=Every(days=1))
-        snap = Snapshot(["northward_wind"], levels=PressureLevels([30000.0]),
-                        emit=Every(hours=6))
+        tracker = Output("six_hourly_1d_plev300", ["northward_wind"],
+                         [Sample(Every(hours=6)), PressureLevels([30000.0]),
+                          SixHourly(Every(days=1))])
+        snap = Output("snapshot_6h_plev300", ["northward_wind"],
+                      [PressureLevels([30000.0]), Sample(Every(hours=6))])
         plan = OutputPlan(tmp_path, [tracker, snap])
         model.run(144, outputs=plan)
         plan.close()
-    assert tracker.spec.dims == ("plev", "lat", "lon")
-    assert [t for t, _ in tracker.seen] == [datetime(2000, 1, 1, h) for h in (6, 12, 18)] + [
+    assert tracker.host.spec.dims == ("plev", "lat", "lon")
+    assert [t for t, _ in tracker.host.seen] == [datetime(2000, 1, 1, h) for h in (6, 12, 18)] + [
         datetime(2000, 1, 2)]
-    assert all(a.shape == (1, 1, 1) for _, a in tracker.seen)
+    assert all(a.shape == (1, 1, 1) for _, a in tracker.host.seen)
     out = open_run(tmp_path)
     assert list(out[tracker.name]["n"]) == [4]
-    np.testing.assert_allclose(np.stack([a for _, a in tracker.seen]),
+    np.testing.assert_allclose(np.stack([a for _, a in tracker.host.seen]),
                                out["snapshot_6h_plev300"]["northward_wind"].values,
                                rtol=1e-14)
     assert np.all(np.isfinite(out["snapshot_6h_plev300"]["northward_wind"].values))
@@ -366,10 +371,12 @@ def test_gcm_daily_zonal_mean_is_finite(tmp_path):
         gcm = climt.build_gcm(state, timestep=timedelta(minutes=30),
                               tendency_components=components["tendency_components"],
                               backend="jax")
-        tracker = SixHourly(["northward_wind"], levels=PressureLevels([30000.0]),
-                            sample=Every(hours=6), emit=Every(days=1))
+        tracker = Output("six_hourly_1d_plev300", ["northward_wind"],
+                         [Sample(Every(hours=6)), PressureLevels([30000.0]),
+                          SixHourly(Every(days=1))])
         plan = OutputPlan(tmp_path, [
-            TimeMean(["air_temperature"], emit=Every(days=1), reduce=ZonalMean()),
+            Output("time_mean_1d_zonal_mean", ["air_temperature"],
+                   [ZonalMean(), Mean(Every(days=1))]),
             tracker])
         assert gcm.run(48, outputs=plan) is None
         plan.close()
@@ -379,21 +386,21 @@ def test_gcm_daily_zonal_mean_is_finite(tmp_path):
     zonal = out["time_mean_1d_zonal_mean"]["air_temperature"]
     assert zonal.shape == (1, 25, 40)
     assert zonal.dims == ("time", "mid_levels", "lat")
-    assert zonal.attrs["cell_methods"] == "time: mean longitude: mean"
+    assert zonal.attrs["cell_methods"] == "longitude: mean time: mean"
     assert np.all(np.isfinite(zonal.values))
     assert 150. < float(zonal.min()) and float(zonal.max()) < 330.
     np.testing.assert_array_equal(out["time_mean_1d_zonal_mean"]["n_samples"].values, [48])
-    assert [t for t, _ in tracker.seen] == [datetime(2000, 1, 1, h) for h in (6, 12, 18)] + [
+    assert [t for t, _ in tracker.host.seen] == [datetime(2000, 1, 1, h) for h in (6, 12, 18)] + [
         datetime(2000, 1, 2)]
-    assert all(a.shape == (1, 40, 79) for _, a in tracker.seen)
+    assert all(a.shape == (1, 40, 79) for _, a in tracker.host.seen)
 
 
 @pytest.mark.jax
 def test_run_function_without_carry_on_an_advanced_model_is_refused():
     model = jax_column()
     model.run(6, outputs=["air_temperature"])
-    f = model.run_function(6, OutputPlan(None, [TimeMean(["air_temperature"],
-                                                         emit=Every(hours=1))]))
+    f = model.run_function(6, OutputPlan(None, [Output("time_mean_1h", ["air_temperature"],
+                                                       [Mean(Every(hours=1))])]))
     with pytest.raises(ValueError, match="carry"):
         f(model.state, model.params, None)
 
@@ -401,7 +408,8 @@ def test_run_function_without_carry_on_an_advanced_model_is_refused():
 @pytest.mark.jax
 def test_clear_plan_cache_recompiles_with_the_same_result():
     def run_once(model):
-        plan = OutputPlan(None, [TimeMean(["air_temperature"], emit=Every(hours=1))])
+        plan = OutputPlan(None, [Output("time_mean_1h", ["air_temperature"],
+                                        [Mean(Every(hours=1))])])
         model.run(6, outputs=plan)
         plan.close()
         return plan.results["time_mean_1h"][0][2]["air_temperature"]

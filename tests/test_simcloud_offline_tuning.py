@@ -113,7 +113,8 @@ def test_cre_monotone_in_qcl(tuning, states, mask, run_qcl):
 
 # ---- SimCloud's critical humidity (linear_a_surf, linear_a_top, linear_power) --------
 
-RUN_VALUES = {"linear_a_surf": 36.0, "linear_a_top": 13.0, "linear_power": 12.0}
+# SimCloud's own defaults, which runs before 23 December 2026 used.
+SIMCLOUD_DEFAULTS = {"linear_a_surf": 36.0, "linear_a_top": 13.0, "linear_power": 12.0}
 
 
 @pytest.fixture(scope="module")
@@ -134,13 +135,13 @@ def fitting(tuning):
 
 def test_build_simcloud_critical_humidity(tuning, monkeypatch):
     driver = tuning.amip_runs
-    assert driver.critical_humidity_of(driver.build_simcloud()) == RUN_VALUES
+    assert driver.critical_humidity_of(driver.build_simcloud()) == driver.FROZEN_CRITICAL_HUMIDITY
     monkeypatch.setattr(driver, "SIMCLOUD_CRITICAL_HUMIDITY", {"linear_a_surf": 5.0})
-    assert driver.critical_humidity_of(driver.build_simcloud(0.05)) == {**RUN_VALUES, "linear_a_surf": 5.0}
+    assert driver.critical_humidity_of(driver.build_simcloud(0.05)) == {**SIMCLOUD_DEFAULTS, "linear_a_surf": 5.0}
     assert driver.build_simcloud(0.05).qcl_val == 0.05
     # an explicit dict replaces the module's
     assert driver.critical_humidity_of(driver.build_simcloud(0.05, {"linear_power": 3.0})) == {
-        **RUN_VALUES, "linear_power": 3.0}
+        **SIMCLOUD_DEFAULTS, "linear_power": 3.0}
 
 
 @pytest.mark.parametrize("argv, expected", [
@@ -162,22 +163,25 @@ def test_critical_humidity_options(tuning, argv, expected):
 
 
 def test_states_without_critical_humidity_used_the_defaults(tuning):
-    assert tuning.run_critical_humidity({"qcl_val": 0.07}) == RUN_VALUES
-    assert tuning.run_critical_humidity({"linear_a_surf": 5.0}) == {**RUN_VALUES, "linear_a_surf": 5.0}
+    assert tuning.run_critical_humidity({"qcl_val": 0.07}) == SIMCLOUD_DEFAULTS
+    assert tuning.run_critical_humidity({"linear_a_surf": 5.0}) == {**SIMCLOUD_DEFAULTS, "linear_a_surf": 5.0}
 
 
 @pytest.mark.slow
 def test_saved_states_record_the_critical_humidity(tuning, states):
     attributes = tuning.run_attributes(states)
-    assert {name: attributes[name] for name in RUN_VALUES} == RUN_VALUES
+    frozen = tuning.amip_runs.FROZEN_CRITICAL_HUMIDITY
+    assert {name: attributes[name] for name in frozen} == frozen
 
 
 @pytest.mark.slow
 def test_offline_cre_uses_the_critical_humidity(tuning, states, mask, run_qcl):
     """The run's own values change nothing; a lower critical humidity makes more, brighter cloud."""
     same = tuning.offline_cre(states, run_qcl, mask)
-    assert tuning.offline_cre(states, run_qcl, mask, critical_humidity=RUN_VALUES) == same
-    assert tuning.offline_cre(states, run_qcl, mask, critical_humidity={"linear_a_surf": 5.0, "linear_a_top": 5.0}) < same
+    frozen = tuning.amip_runs.FROZEN_CRITICAL_HUMIDITY
+    assert tuning.offline_cre(states, run_qcl, mask, critical_humidity=frozen) == same
+    lower = {"linear_a_surf": 1.5, "linear_a_top": 4.0}
+    assert tuning.offline_cre(states, run_qcl, mask, critical_humidity=lower) < same
 
 
 @pytest.mark.slow
@@ -198,8 +202,8 @@ def test_fit_recovers_known_critical_humidity(tuning, fitting, states, run_qcl):
     target = fitting.cloud_amounts(inputs, run_qcl, truth)
     assert all(np.all((amount >= 0) & (amount <= 1)) for amount in target.values())
     before = fitting.screen.score(fitting.screen.amount_rmse(
-        fitting.cloud_amounts(inputs, run_qcl, RUN_VALUES), target, latitude))
-    found, score, _ = fitting.fit(inputs, run_qcl, RUN_VALUES, target, latitude,
+        fitting.cloud_amounts(inputs, run_qcl, SIMCLOUD_DEFAULTS), target, latitude))
+    found, score, _ = fitting.fit(inputs, run_qcl, SIMCLOUD_DEFAULTS, target, latitude,
                                   names=("linear_a_surf", "linear_a_top"))
     assert before > 0.01 and score < 0.02 * before
     assert found["linear_power"] == 12.0
@@ -208,9 +212,9 @@ def test_fit_recovers_known_critical_humidity(tuning, fitting, states, run_qcl):
 
 def test_at_bounds(fitting):
     low, high = fitting.BOUNDS["linear_a_surf"]
-    assert fitting.at_bounds({**RUN_VALUES, "linear_a_surf": low}) == ["linear_a_surf"]
-    assert fitting.at_bounds({**RUN_VALUES, "linear_a_surf": high}) == ["linear_a_surf"]
-    assert fitting.at_bounds(RUN_VALUES) == []
+    assert fitting.at_bounds({**SIMCLOUD_DEFAULTS, "linear_a_surf": low}) == ["linear_a_surf"]
+    assert fitting.at_bounds({**SIMCLOUD_DEFAULTS, "linear_a_surf": high}) == ["linear_a_surf"]
+    assert fitting.at_bounds(SIMCLOUD_DEFAULTS) == []
 
 
 def test_map_correlation(fitting):
@@ -222,17 +226,23 @@ def test_map_correlation(fitting):
     assert np.isnan(fitting.map_correlation(a, np.full((3, 4), 0.5), latitude, everywhere))
 
 
-def test_screen_reads_snapshots(tuning, fitting, tmp_path):
+@pytest.mark.parametrize("carried", [False, True], ids=["simcloud", "sundqvist"])
+def test_screen_reads_snapshots(tuning, fitting, tmp_path, carried):
     """The supersaturated share is judged with SimCloud's own saturation: of two tropical
-    columns at 300 hPa, one at 1.2 and one at 0.8 of it, half the area counts."""
+    columns at 300 hPa, one at 1.2 and one at 0.8 of it, half the area counts. The condensate
+    is the grid mean: in-cloud path times cover (SimCloud), or the condensate the run carries."""
     import netCDF4
     p = np.broadcast_to(np.array([900e2, 500e2, 300e2])[:, None, None], (3, 1, 2))
     temperature = np.broadcast_to(np.array([290.0, 265.0, 230.0])[:, None, None], (3, 1, 2))
     q = np.array([1.2, 0.8]) * fitting.screen.huang_q_sat(temperature, p, tuning.amip_runs.SimCloud().params)
     fields = {"air_pressure": p, "air_temperature": temperature, "specific_humidity": q,
               "cloud_area_fraction_in_atmosphere_layer": np.full((3, 1, 2), 0.3),
-              "mass_content_of_cloud_liquid_water_in_atmosphere_layer": np.zeros((3, 1, 2)),
+              "mass_content_of_cloud_liquid_water_in_atmosphere_layer": np.full((3, 1, 2), 1e-3),
               "mass_content_of_cloud_ice_in_atmosphere_layer": np.zeros((3, 1, 2))}
+    if carried:
+        fields["cloud_liquid_water_mixing_ratio"] = np.full((3, 1, 2), 1e-4)
+        fields["cloud_ice_mixing_ratio"] = np.full((3, 1, 2), 5e-5)
+    hybrid_a, hybrid_b, surface_pressure = np.array([0.0, 0.0, 0.0, 100.0]), np.array([1.0, 0.7, 0.4, 0.0]), 1e5
     path = tmp_path / "snapshots.nc"
     with netCDF4.Dataset(path, "w") as nc:
         for name, size in (("time", 2), ("level", 3), ("lat", 1), ("lon", 2)):
@@ -240,8 +250,12 @@ def test_screen_reads_snapshots(tuning, fitting, tmp_path):
         nc.createVariable("time", "f8", ("time",))[:] = [24.0, 48.0]
         for name, field in fields.items():
             nc.createVariable(name, "f8", ("time", "level", "lat", "lon"))[:] = np.stack([field, field])
-    bands, share, n = fitting.screen.snapshot_diagnostics(str(path), 0, 5, np.zeros((1, 2)), 1.0)
+        nc.createVariable("surface_air_pressure", "f8", ("time", "lat", "lon"))[:] = surface_pressure
+    bands, share, condensate, n = fitting.screen.snapshot_diagnostics(
+        str(path), 0, 5, np.zeros((1, 2)), 1.0, hybrid_a, hybrid_b)
     assert n == 2 and share == pytest.approx(0.5)
+    air_mass = (surface_pressure - 100.0) / tuning.amip_runs.GRAVITY
+    assert condensate == pytest.approx(1.5e-4 * air_mass if carried else 3 * 1e-3 * 0.3)
     for amount in bands.values():
         np.testing.assert_allclose(amount, 0.3, rtol=1e-7)
 

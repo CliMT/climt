@@ -2,36 +2,42 @@
 ``JaxColumnModel`` and ``JaxGCM``.
 
 A stretch (the steps between two cuts) is one ``lax.scan``.  Each step calls the
-model's ``_step``, then ``plan.device_step`` (each device analysis gated by
-``lax.cond`` on its sample schedule), then writes the transformed fields each
-host analysis samples into a buffer preallocated for the stretch.  The stretch's
-emits are computed at the end, inside the same jitted function, so the only
-arrays a ``run`` copies to the host are the emitted ones and the host buffers;
-the state and the carries stay on the device.
+model's ``_step``, then ``plan.device_step`` (each time step of each output gated
+by ``lax.cond`` on the period before it), then writes what each host step
+receives into a buffer preallocated for the stretch.  The stretch's emits are computed at the
+end, inside the same jitted function, so the only arrays a ``run`` copies to the
+host are the emitted ones and the host buffers; the state and the carries stay
+on the device.
 
 Imported only by the builders' plan branches, so ``import climt`` stays free of
 ``climt.io`` and of JAX.
 """
+from datetime import timedelta
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import lax
 
-__all__ = ("make_stretch_kernel", "run_plan", "run_with_plan", "plan_run_function")
+from climt.io.output import when
+
+__all__ = ("make_stretch_kernel", "run_plan", "run_with_plan", "plan_run_function",
+           "ensemble_plan_run_function")
 
 
 def make_stretch_kernel(step_fn, plan, n_steps, host_samples, static_fields, emits=()):
-    """A jitted ``f(state, params, model_carry, analysis_carries, step_index0)
-    -> (state, model_carry, analysis_carries, host_buffers, emitted)``.
+    """A jitted ``f(state, params, model_carry, plan_carries, step_index0)
+    -> (state, model_carry, plan_carries, host_buffers, emitted)``.
 
     ``step_fn(state, params, carry) -> (state, carry)`` is one model step;
     ``step_index0`` the model's step index before the stretch (a traced int, so
     one compiled kernel serves every stretch of the same shape).  ``plan`` must
-    be bound.  ``host_samples`` maps a host analysis to its number of samples in
-    the stretch; ``host_buffers[name][field]`` has that many rows, in step order.
-    ``emitted`` is ``plan.device_emit`` for the analyses in ``emits`` (static).
+    be bound.  ``host_samples`` maps an output with a host step to the number of
+    samples that step receives in the stretch; ``host_buffers[name][field]`` has
+    that many rows, in step order.
+    ``emitted`` is ``plan.device_emit`` for the outputs in ``emits`` (static).
     ``static_fields`` (numpy, not traced) are merged under the state into the
-    fields every analysis sees.
+    fields every output sees.
     """
     hosts = tuple(a for a in plan.host if host_samples.get(a.name, 0) > 0)
     emits = tuple(emits)
@@ -43,7 +49,7 @@ def make_stretch_kernel(step_fn, plan, n_steps, host_samples, static_fields, emi
         fields0 = fields_of(state)
         buffers = {}
         for a in hosts:
-            shapes = jax.eval_shape(lambda a=a: plan.host_values(a, fields0, jnp))
+            shapes = jax.eval_shape(lambda a=a: plan.host_values(a, fields0, jnp, carries))
             buffers[a.name] = {n: jnp.zeros((host_samples[a.name],) + s.shape, s.dtype)
                                for n, s in shapes.items()}
         counts = {a.name: jnp.zeros((), jnp.int32) for a in hosts}
@@ -56,17 +62,15 @@ def make_stretch_kernel(step_fn, plan, n_steps, host_samples, static_fields, emi
             carries = plan.device_step(carries, fields, step_index, jnp)
             buffers, counts = dict(buffers), dict(counts)
             for a in hosts:
-                def write(bc, a=a):
+                def write(bc, a=a, carries=carries):
                     buf, k = bc
-                    values = plan.host_values(a, fields, jnp)
+                    values = plan.host_values(a, fields, jnp, carries)
                     return ({n: lax.dynamic_update_index_in_dim(buf[n], values[n], k, 0)
                              for n in buf}, k + 1)
 
-                bc = (buffers[a.name], counts[a.name])
-                sample = plan.is_sample_step(a, step_index)
-                bc = write(bc) if a.sample is None else lax.cond(
-                    sample, write, lambda x: x, bc)
-                buffers[a.name], counts[a.name] = bc
+                buffers[a.name], counts[a.name] = when(
+                    plan.is_sample_step(a, step_index), write,
+                    (buffers[a.name], counts[a.name]))
             return (state, model_carry, carries, buffers, counts), None
 
         (state, model_carry, carries, buffers, _), _ = lax.scan(
@@ -94,9 +98,9 @@ def bind_plan(model, plan):
 def _kernel(model, plan, stretch, statics):
     """The compiled kernel for this stretch's shape, cached on the model.
 
-    The key is the stretch shape and the plan's signature, plus the sample
-    gates (period and offset), which the kernel bakes in as constants, and the
-    plan itself (the kernel closes over it: a resumed run's new plan compiles
+    The key is the stretch shape and the plan's signature, plus the gates
+    (period and offset), which the kernel bakes in as constants, and the plan
+    itself (the kernel closes over it: a resumed run's new plan compiles
     its own kernels once).  The cached kernel keeps the plan alive, so its id
     is not reused while the entry exists; ``model.clear_plan_cache()`` drops
     every entry."""
@@ -164,51 +168,25 @@ def plan_run_function(model, plan, n_steps):
     """``model.run_function(n_steps, plan)``: a pure ``f(state, params, carry=None)
     -> (state, carry, emitted)``.
 
-    ``carry = {"model": model carry, "analyses": device carries}``; None gives
+    ``carry = {"model": model carry, "outputs": the plan's carries}``; None gives
     the initial carry of both.  ``emitted = {name: {var: array}}`` stacks, along a
-    new first axis, every emit of the analyses that emit in the run;
+    new first axis, every emit of the outputs that emit in the run;
     ``f.emit_times`` gives their times.  The plan is bound at the model's
     current time and step index, which fix the stretches and the sample grid;
     the function does not advance the model or the plan, so give each
     ``run_function`` a plan of its own.  ``carry=None`` starts the model carry
     at step 0, so it is refused (``ValueError``) on a model whose step index is
-    not 0: pass ``{"model": model carry, "analyses": plan.device_init(jnp)}``
+    not 0: pass ``{"model": model carry, "outputs": plan.device_init(jnp)}``
     with the model carry that goes with the model's step index.
     """
     from climt._core.column_model_jax import validate_params
     from climt._core.jax_support import require_x64
 
-    if plan.root is not None:
-        raise ValueError("run_function needs an in-memory plan, OutputPlan(None, analyses); "
-                         f"this plan writes to {plan.root}")
-    if any(getattr(a, "on", None) == "checkpoint" for a in plan.analyses):
-        raise ValueError("run_function cannot write a Checkpoint; use run()")
-    if plan.host:
-        raise ValueError("run_function cannot run a host analysis ("
-                         + ", ".join(a.name for a in plan.host) + "); use run()")
+    _require_pure(plan, "run_function")
     statics = bind_plan(model, plan)
     step0 = model.step_index
-    stretches = plan.stretches(model.time, step0, n_steps)
-    kernels = [_kernel(model, plan, s, statics) for s in stretches]
-    emit_times = {}
-    for s in stretches:
-        for name in s.emits:
-            emit_times.setdefault(name, []).append(s.end_time)
-
-    def run(state, params, carry):
-        model_carry, carries = carry["model"], carry["analyses"]
-        index, emits = step0, []
-        for s, kernel in zip(stretches, kernels):
-            state, model_carry, carries, _, emitted = kernel(
-                state, params, model_carry, carries, jnp.asarray(index))
-            emits.append(emitted)
-            index += s.n_steps
-        stacked = {}
-        for name in emit_times:
-            parts = [e[name] for e in emits if name in e]
-            stacked[name] = {v: jnp.stack([p[v] for p in parts]) for v in parts[0]}
-        return state, {"model": model_carry, "analyses": carries}, stacked
-
+    run, emit_times = _run_stretches(
+        model, plan, plan.stretches(model.time, step0, n_steps), statics, step0)
     jitted = jax.jit(run)
     expected = model._expected_params
 
@@ -220,10 +198,104 @@ def plan_run_function(model, plan, n_steps):
                     f"the model is at step {step0}, and carry=None starts the model carry "
                     "at step 0, which would put scheduled components out of step; pass "
                     "carry={'model': <the model carry at that step>, "
-                    "'analyses': plan.device_init(jax.numpy)}")
-            carry = {"model": model.initial_carry(state), "analyses": plan.device_init(jnp)}
+                    "'outputs': plan.device_init(jax.numpy)}")
+            carry = {"model": model.initial_carry(state), "outputs": plan.device_init(jnp)}
         require_x64(*jax.tree_util.tree_leaves((state, params, carry)))
         return jitted(state, params, carry)
+
+    run_fn.emit_times = emit_times
+    return run_fn
+
+
+def _require_pure(plan, who):
+    """Refuse a plan that needs more than the device: ``who`` is a pure function."""
+    from climt.io.plan import Checkpoint
+
+    if plan.root is not None:
+        raise ValueError(f"{who} needs an in-memory plan, OutputPlan(None, outputs); "
+                         f"this plan writes to {plan.root}")
+    if any(isinstance(e, Checkpoint) for e in plan.entries):
+        raise ValueError(f"{who} cannot write a Checkpoint; use run()")
+    if plan.host:
+        raise ValueError(f"{who} cannot run a host step ("
+                         + ", ".join(a.name for a in plan.host) + "); use run()")
+
+
+def _run_stretches(model, plan, stretches, statics, step0):
+    """``(run, emit_times)``: the pure ``run(state, params, {"model", "outputs"})`` of
+    the bound ``plan`` over ``stretches``, the first at the plan's step ``step0``."""
+    kernels = [_kernel(model, plan, s, statics) for s in stretches]
+    emit_times = {}
+    for s in stretches:
+        for name in s.emits:
+            emit_times.setdefault(name, []).append(s.end_time)
+
+    def run(state, params, carry):
+        model_carry, carries = carry["model"], carry["outputs"]
+        index, emits = step0, []
+        for s, kernel in zip(stretches, kernels):
+            state, model_carry, carries, _, emitted = kernel(
+                state, params, model_carry, carries, jnp.asarray(index))
+            emits.append(emitted)
+            index += s.n_steps
+        stacked = {}
+        for name in emit_times:
+            parts = [e[name] for e in emits if name in e]
+            stacked[name] = {v: jnp.stack([p[v] for p in parts]) for v in parts[0]}
+        return state, {"model": model_carry, "outputs": carries}, stacked
+
+    return run, emit_times
+
+
+def ensemble_plan_run_function(model, plan, n_steps):
+    """``model.ensemble_run_function(n_steps, plan)``; see there.
+
+    The plan is bound to elapsed time from 0, not to the model's clock: the members
+    may have different clocks, so its periods count from the start of each call.
+    """
+    from climt._core.column_model_jax import validate_params
+    from climt._core.jax_support import require_x64
+    from climt.io.plan import _plain
+    from climt.io.schedule import Every
+
+    _require_pure(plan, "ensemble_run_function")
+    for output in plan.outputs:
+        if not isinstance(output.period, Every):
+            raise ValueError(f"{output.name}: ensemble_run_function needs a fixed period, "
+                             f"Every(...), not {output.period!r}: members may have different dates")
+        steps = output.period.step_multiple(_plain(model._timestep))
+        if n_steps % steps:
+            raise ValueError(
+                f"{output.name}: {n_steps} steps are not a whole number of its periods, "
+                f"{output.period!r} or {steps} steps, and the means start empty on each call "
+                "of ensemble_run_function")
+
+    statics, start = _statics(model), timedelta(0)
+    plan.bind({**model.static_specs, **model.specs}, start, model._timestep, 0, jnp,
+              fields={**statics, **model.state})
+    run, emit_times = _run_stretches(
+        model, plan, plan.stretches(start, 0, n_steps), statics, 0)
+
+    def member(state, params, carry):
+        state, carry, emitted = run(
+            state, params, {"model": carry, "outputs": plan.device_init(jnp)})
+        return state, carry["model"], emitted
+
+    # One step counter for all members keeps each lax.cond a branch. With one per
+    # member vmap would turn it into a select, which runs both sides on every step.
+    axes = {name: None if name == "step_index" else 0 for name in model._carry}
+    batched = jax.jit(jax.vmap(member, in_axes=(0, None, axes), out_axes=(0, axes, 0)))
+    expected = model._expected_params
+
+    def run_fn(states, params, carries):
+        validate_params(params, expected)
+        if jnp.ndim(carries["step_index"]) != 0:
+            raise ValueError(
+                "carries['step_index'] must be one number for all members, not an array of "
+                f"shape {jnp.shape(carries['step_index'])}: with a counter each, radiation and "
+                "every other periodic component would run on every step")
+        require_x64(*jax.tree_util.tree_leaves((states, params, carries)))
+        return batched(states, params, carries)
 
     run_fn.emit_times = emit_times
     return run_fn

@@ -19,6 +19,7 @@ from climt._core.condensibles import (
     _sat_vap_pressure,
     get_condensible_params,
 )
+from tests.profile_text import complete
 
 
 @pytest.fixture
@@ -38,7 +39,7 @@ def profile():
 def _write_profile(tmp_path, body):
     path = os.path.join(tmp_path, "custom.toml")
     with open(path, "w") as f:
-        f.write(textwrap.dedent(body))
+        f.write(complete(textwrap.dedent(body)))
     return path
 
 

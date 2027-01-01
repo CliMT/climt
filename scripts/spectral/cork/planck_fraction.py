@@ -7,21 +7,23 @@ _K_BOLTZ = 1.380649e-23
 _SIGMA_SB = 5.670374419e-8
 
 
-def _planck_B_wavenumber(wn_cm, T):
-    nu_m = wn_cm * 100.0
+def planck_flux(nu_cm1, T):
+    """Blackbody flux pi B at wavenumber ``nu_cm1`` (cm-1) and temperature ``T``
+    (K), in W m-2 per cm-1. The two broadcast."""
+    nu_m = nu_cm1 * 100.0
     x = _H_PLANCK * _C_LIGHT * nu_m / (_K_BOLTZ * T)
     with np.errstate(over="ignore"):
         denom = np.expm1(np.clip(x, 0.0, 700.0))
     denom = np.where(denom == 0, np.inf, denom)
     B = 2.0 * _H_PLANCK * _C_LIGHT ** 2 * nu_m ** 3 / denom
-    return B * 100.0  # per cm^-1
+    return np.pi * (B * 100.0)  # per cm^-1
 
 
 def _band_planck_fraction(wn_lo, wn_hi, T, n_quad=64):
     grid = np.linspace(wn_lo, wn_hi, n_quad + 1)
     mid = 0.5 * (grid[1:] + grid[:-1])
     dwn = np.diff(grid)
-    band_flux = np.pi * np.sum(_planck_B_wavenumber(mid, T) * dwn)
+    band_flux = np.sum(planck_flux(mid, T) * dwn)
     return band_flux / (_SIGMA_SB * T ** 4)
 
 

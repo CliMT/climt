@@ -93,8 +93,8 @@ $$
 choice is discussed [below](#the-stable-function).
 
 **Time stepping.** Heat (as dry static energy), humidity and both wind
-components are diffused with the implicit tridiagonal solver that
-`SimpleBoundaryLayer` uses. In `'bulk'` mode the surface flux depends on the
+components are mixed by climt-fv's implicit `mix_column`, as in
+`SimpleBoundaryLayer`. In `'bulk'` mode the surface flux depends on the
 unknown lowest-level value, so it goes into the first row of the matrix and is
 implicit as well. The surface-flux diagnostics are computed from the values
 after the solve. As a result, in `'bulk'` and `'external'` modes every column
@@ -268,8 +268,8 @@ there is not established by this test.
 | `asymptotic_mixing_length` ($\lambda$) | 100 m | Blackadar; Louis |
 | `gustiness` ($w_g$) | 1 m s⁻¹ | keeps calm-air exchange finite; added in quadrature |
 | `minimum_shear` ($s_{\min}$) | 10⁻³ s⁻¹ | gives $K \approx 0.1$ m² s⁻¹ in Earth's free troposphere ($N = 0.01$ s⁻¹); $3\times10^{-3}$ gives about 1 m² s⁻¹ and a 4 K warmer night-side surface in the test |
-| `diffuse` | `'dry_static_energy'` | as `SimpleBoundaryLayer` |
 | `report_air_response` | `False` | with `surface_fluxes="external"`, also report $R$ (see [coupling](surface_coupling.qmd)) |
+| `friction_heating` | `False` | `True` warms the air by the kinetic energy that the mixing and the drag take from the wind, so that the column's energy changes by the surface's fluxes alone |
 | `diagnostics` | `None` | defaults to `[LouisDrag(...)]` built with this component's Louis constants and `gustiness`; pass `diagnostics=[]` to read drag coefficients from `state` |
 
 The roughness length $z_0$ is no longer a constructor keyword: it is read from
@@ -327,8 +327,7 @@ Shijil's original files, thesis notes and the history of these choices are in
 `StableBoundaryLayer.array_call` dispatches automatically to its JAX kernel
 (`climt._components.stable_boundary_layer.kernels_jax`) whenever any value in
 the input state is a JAX array. Every option is supported on JAX: all three
-`surface_fluxes` modes (`'bulk'`, `'external'`, `None`), both `diffuse`
-settings (`'dry_static_energy'`, `'temperature'`) and both `stable_function`
+`surface_fluxes` modes (`'bulk'`, `'external'`, `None`) and both `stable_function`
 forms (`'long_tail'`, `'louis1979'`). The JAX path is 64-bit only
 (`jax.config.update("jax_enable_x64", True)`) and works under `jax.jit` and
 `jax.grad`.

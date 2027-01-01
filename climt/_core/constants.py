@@ -38,6 +38,14 @@ CLIMT_CONSTANTS = {
     # Molar masses of the gases: the same on every planet, so no profile
     # restates them. A profile states its own dry air's (Earth's here).
     "molar_mass_of_dry_air": (28.970, "g/mol"),
+    # Earth's air at 285 K; its thermal conductivity is sympl's. Every other
+    # profile states its own (dry_air_transport_properties refuses one without).
+    "dynamic_viscosity_of_dry_air": (1.77e-5, "Pa s"),
+    # Diffusion volumes: Fuller, Schettler and Giddings (1966), for the diffusion
+    # of one gas through another. A vapour's is the same on every planet.
+    "diffusion_volume_of_dry_air": (19.7, "cm^3/mol"),
+    "diffusion_volume_of_water_vapor": (13.1, "cm^3/mol"),
+    "diffusion_volume_of_methane": (25.14, "cm^3/mol"),
     "molar_mass_of_water_vapor": (18.015, "g/mol"),
     "molar_mass_of_carbon_dioxide": (44.010, "g/mol"),
     "molar_mass_of_ozone": (47.998, "g/mol"),

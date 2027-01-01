@@ -32,6 +32,20 @@ def band_splits(split, nband):
     return list(split)
 
 
+def k_at_nodes(k_sorted, g_nodes):
+    """k(g) at ``g_nodes``, from absorption sorted ascending on the last axis.
+
+    The n sorted samples have equal weight, so sample i sits at g = (i + 0.5)/n;
+    k is linear in g between samples and constant beyond the first and last.
+    (..., n) -> (..., ng).
+    """
+    k_sorted = np.asarray(k_sorted)
+    n = k_sorted.shape[-1]
+    g = (np.arange(n) + 0.5) / n
+    rows = [np.interp(g_nodes, g, row) for row in k_sorted.reshape(-1, n)]
+    return np.array(rows).reshape(k_sorted.shape[:-1] + (len(g_nodes),))
+
+
 def kappa_to_k_coeffs(kappa, nu_grid, band_edges, ngpt, split=None, weight=None):
     """Convert line-by-line κ to per-band k-distribution coefficients.
 
@@ -67,23 +81,15 @@ def kappa_to_k_coeffs(kappa, nu_grid, band_edges, ngpt, split=None, weight=None)
         if not mask.any():
             raise ValueError(f"No nu_grid points in band [{lo}, {hi})")
         g_nodes = quads[ib][0]
-        # Per-column: sort kappa in band, build CDF over wavenumber width,
-        # then evaluate at GL g-nodes.
+        # Per column: sort kappa in the band, then evaluate k(g) at the nodes.
         for i in range(flat.shape[0]):
             if weight is None:
-                k_band = np.sort(flat[i, mask])
-                # Cumulative g axis: uniform in ν since the kappa grid is uniform
-                n_in = len(k_band)
-                g_axis = (np.arange(n_in) + 0.5) / n_in
+                at = k_at_nodes(np.sort(flat[i, mask]), g_nodes)
             else:
                 order = np.argsort(flat[i, mask])
-                k_band = flat[i, mask][order]
                 w = np.asarray(weight, dtype=np.float64)[mask][order]
-                g_axis = (np.cumsum(w) - 0.5 * w) / w.sum()
-            # Interpolate k(g) onto the GL nodes
-            k_coeffs.reshape(-1, nband, ngpt)[i, ib, :] = np.interp(
-                g_nodes, g_axis, k_band,
-            )
+                at = np.interp(g_nodes, (np.cumsum(w) - 0.5 * w) / w.sum(), flat[i, mask][order])
+            k_coeffs.reshape(-1, nband, ngpt)[i, ib, :] = at
 
     weights = np.stack([w for _, w in quads])
     return k_coeffs, weights

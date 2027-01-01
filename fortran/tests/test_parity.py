@@ -2,6 +2,11 @@
 
 Each case replays a call recorded from climt by ``generate_cython_reference.py``:
 the component's set-up calls, then the call itself with the same arguments.
+
+One array is not the Cython build's: ``emanuel/out/cape``. That build returned
+the scheme's cloud-top sum (K) as CAPE; the reference holds the CAPE in J/kg
+that replaced it. Running the generator against a Cython build brings the old
+values back.
 """
 
 import importlib
@@ -36,7 +41,13 @@ REFERENCE_RTOL = 1e-12
 
 
 def assert_matches_reference(actual, expected, err_msg=""):
-    np.testing.assert_allclose(actual, expected, rtol=REFERENCE_RTOL, atol=0, err_msg=err_msg)
+    # A tendency is the small difference of large fluxes: its round-off goes with the size of
+    # the column's values, not with its own. On Linux single entries of Emanuel's dq and of the
+    # longwave heating rate are off by 8e-12 and 1.4e-12 of themselves.
+    expected = np.asarray(expected)
+    finite = np.abs(expected[np.isfinite(expected)]) if expected.dtype.kind == "f" else np.zeros(0)
+    atol = REFERENCE_RTOL * finite.max() if finite.size else 0
+    np.testing.assert_allclose(actual, expected, rtol=REFERENCE_RTOL, atol=atol, err_msg=err_msg)
 
 
 def _value(array):
@@ -59,14 +70,19 @@ def reference_outputs(call):
     return _arguments(call + "/out/")
 
 
-def cffi_module(call):
-    """Import the module behind ``call``; skip (or fail, if required) unless its _cffi module is built."""
-    name = "climt_fortran." + MODULES[call]
+def built_module(name):
+    """Import ``climt_fortran.<name>``; skip (or fail, if required) unless its _cffi module is built."""
+    name = "climt_fortran." + name
     if importlib.util.find_spec(name + "_cffi") is None:
         if REQUIRED:
             pytest.fail(name + "_cffi does not exist")
         pytest.skip(name + "_cffi is not built")
     return importlib.import_module(name)
+
+
+def cffi_module(call):
+    """The module behind ``call``, as :func:`built_module` gives it."""
+    return built_module(MODULES[call])
 
 
 # The build that recorded the reference ignored init_emanuel_convection's
@@ -176,6 +192,7 @@ def test_emanuel_callable_from_numba():
 
     module = cffi_module("emanuel")
     compiled = importlib.import_module("climt_fortran._emanuel_convection_cffi")
+    keep_alive = importlib.import_module("climt_fortran._numba_cffi").keep_alive
     cffi_utils.register_module(compiled)
     ffi, lib = compiled.ffi, compiled.lib
 
@@ -201,6 +218,8 @@ def test_emanuel_callable_from_numba():
                 ffi.from_buffer(vel[col:col + 1]), ffi.from_buffer(tscale[col:col + 1]),
                 ffi.from_buffer(qscale[col:col + 1]), ffi.from_buffer(cbmf[col:col + 1]),
                 ffi.from_buffer(cape[col:col + 1]), ffi.from_buffer(tracers), ffi.from_buffer(dtracers))
+            for array in column:  # or numba frees the copies before Fortran reads them
+                keep_alive(array)
 
     inputs = reference_inputs("emanuel")
     replay_set_up("emanuel", module)
@@ -720,6 +739,7 @@ def test_bare_call_does_the_wrappers_work(call):
     # The speed gate's yardstick: the bare Fortran calls fill the same outputs,
     # bit for bit, as the wrapper given the same recorded column.
     module = cffi_module(call)
+    pytest.importorskip("climt")    # records the column; not installed where the wheels are tested
     init_calls, (function, inputs, _) = record_call(call, num_columns=1)
     run_bare, _, bare = bare_call(call)
     run_bare()

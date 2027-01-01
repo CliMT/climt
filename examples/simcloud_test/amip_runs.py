@@ -65,10 +65,13 @@ from gfs_dynamical_core.topography import hoskins_filter
 # is appended, so an installed climt is not shadowed by the checkout's.
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from amip.initial_state import set_balanced_pressure, set_gases, set_surface_albedo  # noqa: E402
-from amip.settings import (ALBEDO_VALUES, CONVECTION_MIN_LAYER, DAMPED_LEVELS, DAMPING_DAYS,  # noqa: E402
+from amip import physics as cork_physics  # noqa: E402
+from amip.settings import (ALBEDO_VALUES, CONVECTION_MIN_LAYER, DAMPED_LEVELS,  # noqa: E402
+                           DAMPING_DAYS,
                            GAS_MOLE_FRACTIONS, GAS_SOURCES, HOSKINS_FACTOR_AT_TRUNCATION,
                            INITIAL_SPECIFIC_HUMIDITY, INITIAL_SURFACE_TEMPERATURE,
                            MINIMUM_WIND_SPEED, RADIATION_TIME_STEP, REFERENCE_SURFACE_PRESSURE,
+                           SIMCLOUD_CRITICAL_HUMIDITY, SIMCLOUD_QCL_VAL,
                            SOIL_LAYER_THICKNESS, SOIL_MOISTURE_MAX, SOLAR_CONSTANT)
 
 
@@ -108,13 +111,14 @@ SEA_LEVEL_LAPSE_RATE = 0.0065               # K m^-1, for sea_level_pressure
 # ---- the frozen atmosphere (spec section 4.1) -----------------------------------
 # Every Earth run of the ocean ladder uses these; only --ocean differs between them.
 
-# SimCloud's qcl_val (g/kg), tuned against CERES (spec section 4.2). None: SimCloud's default.
-SIMCLOUD_QCL_VAL = None
-# SimCloud's critical humidity: a layer is cloudy above 1 - 1/a, with a = linear_a_surf at the
-# surface, tending to linear_a_top aloft, the faster the larger linear_power. It sets how much
-# cloud there is; qcl_val sets how much water the cloud holds. What is not here is SimCloud's default.
+# Their values are in examples/amip/settings.py, which the JAX driver reads too. --qcl-val and
+# --linear-* replace SIMCLOUD_QCL_VAL and entries of SIMCLOUD_CRITICAL_HUMIDITY for one run.
 CRITICAL_HUMIDITY = ('linear_a_surf', 'linear_a_top', 'linear_power')
-SIMCLOUD_CRITICAL_HUMIDITY = {}
+FROZEN_CRITICAL_HUMIDITY = dict(SIMCLOUD_CRITICAL_HUMIDITY)
+
+# --radiation cork is the JAX AMIP (examples/amip/run.py) with the Fortran dynamics: its physics,
+# and by default its grid (nx, ny) and its topography filter.
+CORK_GRID = (95, 48)
 
 # daily_means.nc, ocean runs only (those present in the state), with surface_net_downward_heat_flux
 OCEAN_DAILY_FIELDS = (
@@ -302,11 +306,25 @@ def dycore_surface_geopotential(dycore, state, nx):
     return np.array(dycore._topography_filter(phi, int(nx / 3 - 2)), dtype=np.float64)
 
 
+def grid_mean_condensate(in_cloud_path, cloud_fraction, mixing_ratio, layer_mass):
+    """Grid-mean condensate of each layer, kg m^-2.
+
+    The state's `mass_content_of_cloud_*` is the in-cloud path RRTMG takes: the mass per
+    area of cloud. SimCloud diagnoses it together with the cover, so the grid mean is their
+    product. Sundqvist carries the grid-mean `mixing_ratio` itself (None for SimCloud). Use
+    that: its in-cloud path is divided by the cover of an earlier step, and where a cloud
+    has almost no cover it is tens of kg m^-2.
+    """
+    if mixing_ratio is None:
+        return in_cloud_path * cloud_fraction
+    return mixing_ratio * layer_mass
+
+
 def daily_fields(state, surface_geopotential, extra_fields=()):
     """2D fields for daily_means.nc: {name: (array, units)}.
 
     Flux index 0 is the surface, -1 the top of the atmosphere. Clear-sky fluxes
-    and cloud fields are only written when the run has them (RRTMG + SimCloud).
+    and cloud fields are only written when the run has them (RRTMG; CORK has clouds only).
     `extra_fields` are surface fields copied from the state when present
     (OCEAN_DAILY_FIELDS in ocean runs); ocean runs also get the net surface heat
     flux. The turbulent fluxes in the state are the ones the surfaces were stepped
@@ -343,16 +361,18 @@ def daily_fields(state, surface_geopotential, extra_fields=()):
         'land_ice_ground_heat_flux': (get('land_ice_ground_heat_flux', 'W m^-2'), 'W m-2'),
     }
 
-    if 'upwelling_shortwave_flux_in_air_assuming_clear_sky' in state:      # RRTMG
+    if 'upwelling_shortwave_flux_in_air_assuming_clear_sky' in state:      # RRTMG; CORK has none
         fields['toa_sw_up_clear'] = (get('upwelling_shortwave_flux_in_air_assuming_clear_sky', 'W m^-2')[-1], 'W m-2')
         fields['toa_lw_up_clear'] = (get('upwelling_longwave_flux_in_air_assuming_clear_sky', 'W m^-2')[-1], 'W m-2')
 
     if 'cloud_area_fraction_in_atmosphere_layer' in state:                 # SimCloud
-        liquid = get('mass_content_of_cloud_liquid_water_in_atmosphere_layer', 'kg m^-2')
-        ice = get('mass_content_of_cloud_ice_in_atmosphere_layer', 'kg m^-2')
         cloud_fraction = state['cloud_area_fraction_in_atmosphere_layer'].values
-        fields['liquid_water_path'] = (liquid.sum(axis=0), 'kg m-2')
-        fields['ice_water_path'] = (ice.sum(axis=0), 'kg m-2')
+        carried = 'cloud_liquid_water_mixing_ratio' in state               # Sundqvist's tracers
+        for name, condensate in (('liquid_water_path', 'liquid_water'), ('ice_water_path', 'ice')):
+            grid_mean = grid_mean_condensate(
+                get(f'mass_content_of_cloud_{condensate}_in_atmosphere_layer', 'kg m^-2'), cloud_fraction,
+                get(f'cloud_{condensate}_mixing_ratio', 'kg/kg') if carried else None, layer_mass)
+            fields[name] = (grid_mean.sum(axis=0), 'kg m-2')
         fields['cloud_cover_max_overlap'] = (cloud_fraction.max(axis=0), 'dimensionless')
         fields.update(cloud_amounts(state))
 
@@ -754,15 +774,34 @@ def rrtmg_components():
             RRTMGLongwave(mcica=True, random_number_generator='kissvec'))
 
 
+def set_run_constants(radiation, reference_pressure=REFERENCE_SURFACE_PRESSURE):
+    """The solar constant and the atmosphere's mass (Pa); with CORK also climt's Earth profile,
+    as in the JAX AMIP (its rotation rate has more digits than sympl's). Before any component."""
+    if radiation == 'cork':
+        cork_physics.set_constants(reference_pressure)
+        return
+    set_constant('stellar_irradiance', value=SOLAR_CONSTANT, units='W m^-2')
+    set_constant('reference_air_pressure', value=reference_pressure, units='Pa')
+
+
+def check_cork_options(clouds, condensation, convection_min_layer, saver=None):
+    """CORK runs have the JAX AMIP's physics, so refuse what that driver has no option for."""
+    refused = {'clouds': clouds != 'simcloud', 'condensation': condensation not in (None, 'huang'),
+               'convection_min_layer': convection_min_layer != CONVECTION_MIN_LAYER,
+               'critical humidity': SIMCLOUD_CRITICAL_HUMIDITY != FROZEN_CRITICAL_HUMIDITY,
+               'save_radiation_states': saver is not None}
+    names = [name for name, bad in refused.items() if bad]
+    if names:
+        raise ValueError("radiation 'cork' has the physics of the JAX AMIP (examples/amip/physics.py), "
+                         f"which these settings would change: {', '.join(names)}")
+
+
 def build_simcloud(qcl_val=None, critical_humidity=None):
     """SimCloud with `qcl_val` (g/kg) and `critical_humidity` (a dict of CRITICAL_HUMIDITY's
-    names). None: SIMCLOUD_QCL_VAL and SIMCLOUD_CRITICAL_HUMIDITY. What neither gives is
-    SimCloud's default."""
+    names). None: SIMCLOUD_QCL_VAL and SIMCLOUD_CRITICAL_HUMIDITY. A name missing from
+    `critical_humidity` has SimCloud's default."""
     options = dict(SIMCLOUD_CRITICAL_HUMIDITY if critical_humidity is None else critical_humidity)
-    qcl_val = SIMCLOUD_QCL_VAL if qcl_val is None else qcl_val
-    if qcl_val is not None:
-        options['qcl_val'] = qcl_val
-    return SimCloud(**options)
+    return SimCloud(qcl_val=SIMCLOUD_QCL_VAL if qcl_val is None else qcl_val, **options)
 
 
 def critical_humidity_of(simcloud):
@@ -808,8 +847,9 @@ def condensation_component(clouds, condensation):
 
 def build_components(nx, ny, radiation, condensation, convection_min_layer, damped_levels, damping_days,
                      clouds='simcloud', saver=None):
-    """The GFS dycore with the physics for `radiation` ('rrtmg' or 'grey') and
-    `clouds`, and the boundary components applied outside it every step.
+    """The GFS dycore with the physics for `radiation` ('rrtmg', 'cork' or 'grey') and
+    `clouds`, and what is applied outside it: the land mask (once), the diagnostics
+    (in order, before every step) and the steppers (in order, after the dycore's step).
     The surface is not here: build_surface makes it, and it is stepped after the dycore.
     `saver`, a RadiationStateSaver, wraps RRTMG and SimCloud in its hooks.
 
@@ -820,16 +860,31 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
     clouds='grundner': as 'sundqvist', but the cover comes from the
         Grundner et al. (2024) equation applied to Sundqvist's condensate.
     For the last two, InCloudWaterPath turns the grid-mean condensate and
-    cover into RRTMG's in-cloud water paths.
+    cover into RRTMG's in-cloud water paths, and SundqvistCondensation is a stepper:
+    the dycore adds tendencies that are all computed from the state before the step.
+    Evaporation, boundary-layer mixing and convective transport each remove cloud water,
+    and their sum could remove more than there was: cloud water then changed sign every
+    step and grew, by up to 1.7 times a step, until the run failed.
+
+    radiation='cork': the physics of the JAX AMIP, from the same function. Its clouds are
+        diagnosed before the step, from the state the radiation sees; RRTMG and grey runs
+        diagnose them inside it, so their radiation sees the clouds of the step before.
     """
     if clouds not in CLOUD_SCHEMES:
         raise ValueError(f"clouds must be one of {CLOUD_SCHEMES}, got {clouds!r}")
     if clouds != 'simcloud' and condensation is not None:
         raise ValueError(f"clouds={clouds!r} uses SundqvistCondensation; leave condensation unset")
-    boundary = {
-        'land_mask': LandMask(),
-        'instellation': Instellation(),
-    }
+    dycore_options = dict(number_of_damped_levels=damped_levels, damping_timescale=damping_days * 86400,
+                          # --topography prepares the state's surface geopotential itself (so physics
+                          # and the balanced surface pressure see the same field the dycore does), so
+                          # the dycore's own Hoskins filter is off
+                          topography_filter_factor=None)
+    if radiation == 'cork':
+        check_cork_options(clouds, condensation, convection_min_layer, saver)
+        diagnostics, tendencies = cork_physics.make_physics(nx, ny, SIMCLOUD_QCL_VAL)
+        return (GFSDynamicalCore(tendencies, **dycore_options),
+                {'land_mask': LandMask(), 'diagnostics': diagnostics, 'steppers': []})
+    boundary = {'land_mask': LandMask(), 'diagnostics': [Instellation()], 'steppers': []}
 
     def hook(name, component):
         return component if saver is None else saver.hook(name, component)
@@ -846,9 +901,15 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
 
     condensation_scheme = condensation_component(clouds, condensation)
 
+    if clouds == 'simcloud':
+        condensation_in_dycore = [TimeDifferencingWrapper(condensation_scheme)]
+    else:
+        condensation_in_dycore = []
+        boundary['steppers'].append(condensation_scheme)
+
     components = [
         *radiation_components,
-        TimeDifferencingWrapper(condensation_scheme),
+        *condensation_in_dycore,
         EmanuelConvection(minimum_convecting_layer=convection_min_layer),
         DiagnosticAsTendency(LagrangianPressureTendency(ny=ny, nx=nx)),   # omega, for SimCloud's stratocumulus
     ]
@@ -864,32 +925,41 @@ def build_components(nx, ny, radiation, condensation, convection_min_layer, damp
     # The same boundary layer as the JAX AMIP (examples/amip); it mixes dry static energy.
     components.append(TimeDifferencingWrapper(StableBoundaryLayer(surface_fluxes='external')))
 
-    # The dycore Hoskins-filters nonzero topography by default. Here --topography
-    # prepares the state's surface geopotential itself (so physics and the balanced
-    # surface pressure see the same field the dycore does), so its filter is off.
-    dycore = GFSDynamicalCore(components, number_of_damped_levels=damped_levels,
-                              damping_timescale=damping_days * 86400,
-                              topography_filter_factor=None)
-    return dycore, boundary
+    return GFSDynamicalCore(components, **dycore_options), boundary
 
 
 OCEAN_CHOICES = ('data', 'slab', 'slab-fixed', 'codron')
+
+
+def check_heat_convergence(ocean, heat_convergence):
+    """Raise ValueError unless `ocean` can run with (or without) a --heat-convergence file."""
+    if ocean == 'slab-fixed' and heat_convergence is None:
+        raise ValueError("--heat-convergence is required with --ocean slab-fixed")
+    if ocean == 'data' and heat_convergence is not None:
+        raise ValueError("--heat-convergence does not apply to --ocean data: its SST is prescribed")
 
 
 def build_ocean(choice, sst_dataset, heat_convergence=None):
     """The ocean's entry in build_surface's list (spec section 4.4).
 
     'data': DataOcean, observed SST. The others step a two-layer ocean every
-    OCEAN_COUPLING_INTERVAL on the mean forcing: 'slab' with every transport off, the
-    third with Case 7b defaults, 'slab-fixed' as 'slab' plus the monthly mixed-layer
-    heat convergence read from `heat_convergence`.
+    OCEAN_COUPLING_INTERVAL on the mean forcing: 'slab' with every transport off, 'codron'
+    with Case 7b defaults, 'slab-fixed' as 'slab'. They add the monthly mixed-layer heat
+    convergence in the file `heat_convergence`: for 'slab-fixed' the transport it stands in
+    for, for the other two (optional) the ocean ladder's constant heat sink.
     """
-    return {
-        'data': lambda: Surface(DataOcean(sst_dataset=sst_dataset, compute_fluxes=False), 'sea'),
-        'slab': lambda: Surface(CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=271.35), 'sea', interval=OCEAN_COUPLING_INTERVAL),
-        'codron': lambda: Surface(CodronOcean(minimum_temperature=271.35), 'sea', interval=OCEAN_COUPLING_INTERVAL),
-        'slab-fixed': lambda: Surface(CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False, minimum_temperature=271.35, prescribed_heat_convergence=True), 'sea', interval=OCEAN_COUPLING_INTERVAL, prescribed={'ocean_heat_transport_convergence': MonthlyClimatology(heat_convergence, 'ocean_mixed_layer_heat_convergence', 'ocean_heat_transport_convergence', 'W m^-2')}),
-    }[choice]()
+    check_heat_convergence(choice, heat_convergence)
+    if choice == 'data':
+        return Surface(DataOcean(sst_dataset=sst_dataset, compute_fluxes=False), 'sea')
+    options, prescribed = {}, None
+    if choice != 'codron':
+        options = dict(ekman=False, gent_mcwilliams=False, diffusion=False, convective_adjustment=False)
+    if heat_convergence is not None:
+        options['prescribed_heat_convergence'] = True
+        prescribed = {'ocean_heat_transport_convergence': MonthlyClimatology(
+            heat_convergence, 'ocean_mixed_layer_heat_convergence', 'ocean_heat_transport_convergence', 'W m^-2')}
+    return Surface(CodronOcean(minimum_temperature=271.35, **options), 'sea',
+                   interval=OCEAN_COUPLING_INTERVAL, prescribed=prescribed)
 
 
 def build_surface(ocean, radiation='rrtmg'):
@@ -903,14 +973,15 @@ def build_surface(ocean, radiation='rrtmg'):
     It reads the registry's latent heat, the one StableBoundaryLayer converts the
     latent heat flux with, so the water that leaves the soil is the water the
     atmosphere gets.
-    Grey runs have no surface albedos for the land ice to set.
+    The land ice sets the albedos the radiation reads; grey runs have none.
     """
+    albedo_names = {'rrtmg': RRTMG_ALBEDOS, 'cork': cork_physics.CORK_ALBEDOS, 'grey': ()}[radiation]
     return CoupledSurface([
         ocean,
         Surface(BucketHydrology(soil_moisture_max=SOIL_MOISTURE_MAX,
                                 minimum_wind_speed=MINIMUM_WIND_SPEED),
                 'land', fluxes='model'),
-        Surface(LandIceSurface(albedo_names=RRTMG_ALBEDOS if radiation == 'rrtmg' else (), implicit_fluxes=True,
+        Surface(LandIceSurface(albedo_names=albedo_names, implicit_fluxes=True,
                                minimum_wind_speed=MINIMUM_WIND_SPEED),
                 'land_ice', fluxes='model'),
     ], minimum_wind_speed=MINIMUM_WIND_SPEED)
@@ -945,16 +1016,37 @@ def add_roughness_length(state):
     return True
 
 
+def fit_state_to_cork(state, dycore, boundary, nx, ny):
+    """Make a loaded state fit CORK, in place; what a CORK run saved is unchanged but for its
+    band fields, which are inputs that never change or are recomputed every step.
+
+    RRTMG's fields per spectral band have other bands, and its clear-sky fluxes, which CORK
+    does not report, would stay in the state unchanged. Inputs that are then missing get
+    climt's defaults; the surface albedo, that of the surface types."""
+    for name in [name for name, field in state.items() if isinstance(field, DataArray)
+                 and (name.endswith('_assuming_clear_sky') or any('_bands' in dim for dim in field.dims))]:
+        del state[name]
+    no_albedo = cork_physics.CORK_ALBEDOS[0] not in state
+    grid = get_grid(nx=nx, ny=ny)
+    for component in [dycore] + boundary['diagnostics']:
+        for name, field in get_default_state([component], grid_state=grid).items():
+            state.setdefault(name, field)
+    if no_albedo:
+        set_surface_albedo(state)
+
+
 # ---- initial state ------------------------------------------------------------
 
-def fresh_state(dycore, surface, land_mask, nx, ny, topography):
-    """Isothermal start with real geography, full buckets and a balanced surface pressure."""
+def fresh_state(dycore, surface, boundary, nx, ny, topography, mean_pressure=None):
+    """Isothermal start with real geography, full buckets and a balanced surface pressure, whose
+    global mean is `mean_pressure` (Pa) if given. The dycore restores its own mass from the first
+    step in any case; CORK runs give it, to start from the JAX AMIP's state."""
     grid = get_grid(nx=nx, ny=ny)
     own_start = models_with_initial_fields(surface)
     state = get_default_state([dycore], grid_state=grid)
-    # the surface models' own inputs, e.g. soil moisture; one model at a time, as sympl
+    # the inputs of the diagnostics and the surface models, e.g. soil moisture; one at a time, as sympl
     # can't combine their dims ('*') with the dycore's (lat, lon)
-    for model in (s.model for s in surface.surfaces if s.model not in own_start):
+    for model in boundary['diagnostics'] + boundary['steppers'] + [s.model for s in surface.surfaces if s.model not in own_start]:
         for name, field in get_default_state([model], grid_state=grid).items():
             state.setdefault(name, field)
     state['surface_temperature'].values[:] = INITIAL_SURFACE_TEMPERATURE
@@ -962,10 +1054,10 @@ def fresh_state(dycore, surface, land_mask, nx, ny, topography):
     # climt's default soil moisture is 0, which gives zero evaporation everywhere (a deadlock)
     state['lwe_thickness_of_soil_moisture_content'].values[:] = SOIL_MOISTURE_MAX
     state['soil_layer_thickness'].values[:] = SOIL_LAYER_THICKNESS
-    state.update(land_mask(state))      # real continents and surface height; static, so set once
+    state.update(boundary['land_mask'](state))      # real continents and surface height; static, so set once
 
     set_topography(state, topography, nx, ny)
-    set_balanced_pressure(state)
+    set_balanced_pressure(state, mean_pressure=mean_pressure)
     set_surface_albedo(state)
     for model in own_start:             # after the land mask, whose land_ice_thickness they replace
         state.update(model.initial_fields(state))
@@ -1014,16 +1106,22 @@ def save_geography(state, nx, ny):
 # ---- every step -----------------------------------------------------------------
 
 def advance_one_step(state, dycore, boundary, surface):
-    """Zenith angle, dycore and physics, then every surface at the new time.
+    """Zenith angle (with CORK also omega and the clouds), dycore and physics, with
+    Sundqvist's scheme the condensation, then every surface at the new time.
 
     The surface comes last, after the time advance. It computes the turbulent fluxes
     from the atmosphere just computed, steps its models with them (the two-layer
     oceans on a coupling boundary, before any checkpoint), and returns them for the
     boundary layer to apply over the next step.
     """
-    state.update(boundary['instellation'](state))
+    for component in boundary['diagnostics']:
+        state.update(component(state))
     diagnostics, state = dycore(state, MODEL_TIME_STEP)
     state.update(diagnostics)
+    for component in boundary['steppers']:
+        diagnostics, new_state = component(state, MODEL_TIME_STEP)
+        state.update(new_state)
+        state.update(diagnostics)
     state['time'] += MODEL_TIME_STEP
     state.update(surface(state))
     return state
@@ -1062,21 +1160,25 @@ def is_checkpoint_time(t):
     return t.month in CHECKPOINT_MONTHS and t.day == 1 and t.hour == 0 and t.minute == 0
 
 
-def check_run_config(ocean, heat_convergence, restart):
-    """A restart must use the ocean of the run it continues; a new run records it."""
+def check_run_config(ocean, heat_convergence, restart, radiation='rrtmg'):
+    """A restart must use the ocean and the radiation of the run it continues; a new run records
+    them. Runs from before 24 December 2026 did not record the radiation, so it is not checked."""
     path = os.path.join(OUT_DIR, 'run_config.json')
     config = {'ocean': ocean,
-              'heat_convergence': os.path.abspath(heat_convergence) if heat_convergence else None}
+              'heat_convergence': os.path.abspath(heat_convergence) if heat_convergence else None,
+              'radiation': radiation}
     if restart:
         if not os.path.isfile(path):
             raise SystemExit(f"--restart: no {path}, so the saved run's ocean is unknown")
         with open(path) as f:
             saved = json.load(f)
         for key, value in config.items():
+            if key == 'radiation' and key not in saved:
+                continue
             if saved.get(key) != value:
                 raise SystemExit(f"--restart: the run in {OUT_DIR} has {key}={saved.get(key)!r}, "
-                                 f"but this run has {value!r}; restart with the original --ocean "
-                                 "and --heat-convergence")
+                                 f"but this run has {value!r}; restart with the original --ocean, "
+                                 "--heat-convergence and --radiation")
     else:
         with open(path, 'w') as f:
             json.dump(config, f, indent=1)
@@ -1326,7 +1428,6 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
     RadiationStateSaver's samples, every `save_every_hours` from model month 2 (or from
     `save_start_day` days after the run's start) for 12 months."""
     os.makedirs(OUT_DIR, exist_ok=True)
-    set_constant('stellar_irradiance', value=SOLAR_CONSTANT, units='W m^-2')
     if restart and start_from:
         raise SystemExit("--restart and --start-from exclude each other")
 
@@ -1345,7 +1446,7 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
         reference_pressure = float((state['surface_air_pressure'].values * weights).sum() / weights.sum())
     else:
         reference_pressure = REFERENCE_SURFACE_PRESSURE
-    set_constant('reference_air_pressure', value=reference_pressure, units='Pa')
+    set_run_constants(radiation, reference_pressure)
 
     register_cloud_tracers(clouds)
     if (restart or start_from) and clouds != 'simcloud' and not all(name in state for name in CLOUD_TRACERS):
@@ -1372,7 +1473,6 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
           f"output -> {OUT_DIR}", flush=True)
     print(f"--ocean {ocean}" + (f" (heat convergence {heat_convergence})" if heat_convergence else "")
           + f", solar constant {SOLAR_CONSTANT:g} W m-2, SimCloud qcl_val {simcloud.qcl_val:g} g/kg"
-          + ("" if SIMCLOUD_QCL_VAL is not None else " (SimCloud default)")
           + "".join(f", {name} {value:g}" for name, value in critical_humidity_of(simcloud).items()), flush=True)
     print("gases: " + ", ".join(f"{name.replace('mole_fraction_of_', '').replace('_in_air', '')}={value:.4g}"
                                 for name, value in GAS_MOLE_FRACTIONS.items()), flush=True)
@@ -1386,7 +1486,7 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
         raise SystemExit(f"--restart: {path} was saved before one CoupledSurface owned every surface type; "
                          "start a new run from it with --start-from")
 
-    check_run_config(ocean, heat_convergence, restart)
+    check_run_config(ocean, heat_convergence, restart, radiation)
     if restart:
         print(f"Resuming from day {start_day} ({os.path.basename(path)}), advancing {days} more days", flush=True)
         if topography != 'real':
@@ -1406,8 +1506,11 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
                 print('note: --topography only applies to a fresh start; a start file keeps its own', flush=True)
             save_geography(state, nx, ny)
         else:
-            state = fresh_state(dycore, surface, boundary['land_mask'], nx, ny, topography)
+            state = fresh_state(dycore, surface, boundary, nx, ny, topography,
+                                mean_pressure=reference_pressure if radiation == 'cork' else None)
             start_day = 0
+    if radiation == 'cork' and (restart or start_from):
+        fit_state_to_cork(state, dycore, boundary, nx, ny)
     set_gases(state)
     if saver is not None:
         saver.start(state, state['time'] - timedelta(days=start_day), save_start_day, simcloud)
@@ -1490,12 +1593,14 @@ def run(days, nx, ny, radiation='rrtmg', condensation=None, topography='real', r
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument('--radiation', choices=['rrtmg', 'grey'], default='rrtmg',
-                        help="rrtmg: RRTMG with the --clouds scheme's clouds; grey: grey longwave, "
+    parser.add_argument('--radiation', choices=['rrtmg', 'cork', 'grey'], default='rrtmg',
+                        help="rrtmg: RRTMG with the --clouds scheme's clouds; cork: the physics of the JAX "
+                             "AMIP (examples/amip), CORK radiation included, to compare the two; grey: grey longwave, "
                              "transparent to sunlight, clouds do not affect radiation")
     parser.add_argument('--days', type=int, default=365)
-    parser.add_argument('--nx', type=int, default=128, help="T42-equivalent default")
-    parser.add_argument('--ny', type=int, default=64)
+    parser.add_argument('--nx', type=int, default=None,
+                        help="default 128 (T42-equivalent), or the JAX AMIP's 95 with --radiation cork")
+    parser.add_argument('--ny', type=int, default=None, help="default 64, or 48 with --radiation cork")
     parser.add_argument('--restart', action='store_true', help="continue from the newest saved state in --out-dir")
     parser.add_argument('--start-from', default=None, metavar='FILE',
                         help="start a new run (day 0, in --out-dir) from the last state in FILE, "
@@ -1506,7 +1611,9 @@ if __name__ == "__main__":
                              "climatology; the last with Case 7b transports). They need --start-from a state "
                              "with deep_ocean_temperature")
     parser.add_argument('--heat-convergence', default=None, metavar='FILE',
-                        help="monthly (month, lat, lon) ocean_mixed_layer_heat_convergence, W m-2, for slab-fixed")
+                        help="monthly (month, lat, lon) ocean_mixed_layer_heat_convergence, W m-2: the transport of "
+                             "slab-fixed (required), or a flux correction for slab and codron (optional; "
+                             "scripts/experiments/ocean_ladder_heat_sink.py writes the ocean ladder's)")
     parser.add_argument('--snapshot-hours', type=int, default=0,
                         help="instantaneous 3D fields every N hours in snapshots.nc (0 = off; 18 recommended)")
     parser.add_argument('--smoke-test', action='store_true', help="1 day on a 32x16 grid")
@@ -1519,8 +1626,9 @@ if __name__ == "__main__":
                         help="grid-scale condensation with --clouds simcloud (default huang; "
                              "bolton reproduces earlier liquid-only runs); "
                              "keep the same one when using --restart")
-    parser.add_argument('--topography', choices=['real', 'smoothed', 'spectral', 'flat'], default='real',
-                        help="surface height for a fresh start (land/sea mask unchanged); "
+    parser.add_argument('--topography', choices=['real', 'smoothed', 'spectral', 'flat'], default=None,
+                        help="surface height for a fresh start (land/sea mask unchanged); default real, "
+                             "or spectral (as the JAX AMIP) with --radiation cork; "
                              "'spectral' removes the Gibbs ripples GFS's truncation makes")
     parser.add_argument('--convection-min-layer', type=int, default=CONVECTION_MIN_LAYER,
                         help="lowest level Emanuel convection may start from (1 = bottom layer)")
@@ -1533,9 +1641,9 @@ if __name__ == "__main__":
                              "radiation steps of model months 2-13 into DIR, for "
                              "scripts/experiments/tune_simcloud_offline.py (rrtmg + simcloud only)")
     parser.add_argument('--qcl-val', type=float, default=None, metavar='G_PER_KG',
-                        help="SimCloud qcl_val, g/kg (--clouds simcloud only); default: SIMCLOUD_QCL_VAL "
-                             "in this file, or SimCloud's own default if that is None")
-    add_critical_humidity_options(parser, "SimCloud's defaults")
+                        help="SimCloud qcl_val, g/kg (--clouds simcloud only); default: "
+                             f"{SIMCLOUD_QCL_VAL:g}, the JAX AMIP's too")
+    add_critical_humidity_options(parser, "the values in examples/amip/settings.py")
     # test-only: denser sampling and an earlier window, so a 1-day smoke run saves samples
     parser.add_argument('--sst', default=None, metavar='FILE',
                         help="monthly SST climatology for --ocean data (DataOcean format: tos(time=12, lat, lon)); "
@@ -1551,19 +1659,33 @@ if __name__ == "__main__":
     set_output_directory(os.path.abspath(args.out_dir))
     if args.smoke_test:
         args.days, args.nx, args.ny = 1, 32, 16
+    default_nx, default_ny = CORK_GRID if args.radiation == 'cork' else (128, 64)
+    args.nx = default_nx if args.nx is None else args.nx
+    args.ny = default_ny if args.ny is None else args.ny
+    if args.topography is None:
+        args.topography = 'spectral' if args.radiation == 'cork' else 'real'
     if args.clouds != 'simcloud' and args.condensation is not None:
         parser.error(f"--condensation applies to --clouds simcloud; --clouds {args.clouds} uses Sundqvist")
-    if (args.ocean == 'slab-fixed') != (args.heat_convergence is not None):
-        parser.error("--heat-convergence is required with --ocean slab-fixed, and only applies to it")
+    try:
+        check_heat_convergence(args.ocean, args.heat_convergence)
+    except ValueError as error:
+        parser.error(str(error))
     if args.qcl_val is not None:
         if args.clouds != 'simcloud':
             parser.error("--qcl-val applies to --clouds simcloud only")
         if args.qcl_val <= 0:
             parser.error("--qcl-val must be positive")
         SIMCLOUD_QCL_VAL = args.qcl_val
-    SIMCLOUD_CRITICAL_HUMIDITY = critical_humidity_options(parser, args)
-    if SIMCLOUD_CRITICAL_HUMIDITY and args.clouds != 'simcloud':
+    given = critical_humidity_options(parser, args)
+    SIMCLOUD_CRITICAL_HUMIDITY = {**FROZEN_CRITICAL_HUMIDITY, **given}
+    if given and args.clouds != 'simcloud':
         parser.error("--linear-a-surf, --linear-a-top and --linear-power apply to --clouds simcloud only")
+    if args.radiation == 'cork':
+        try:
+            check_cork_options(args.clouds, args.condensation, args.convection_min_layer,
+                               args.save_radiation_states)
+        except ValueError as error:
+            parser.error(str(error))
     if args.start_from is not None:
         args.start_from = os.path.abspath(args.start_from)
     if args.save_radiation_states is not None:

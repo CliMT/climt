@@ -43,7 +43,10 @@ and the Fortran Emanuel convection scheme):
   raise a clear error when you try to use them; everything else works,
   including the CORK correlated-k radiation scheme.
 
-To check at runtime:
+It also brings in [climt-fv](https://github.com/CliMT/climt-fv), which holds the
+numerics of climt's components: vertical mixing and transport. It is pure Python.
+
+To check for the Fortran components at runtime:
 
 ``` python
 import climt
@@ -136,8 +139,11 @@ Once you have a copy of the source, you can install it with:
 ``` console
 $ pip install -r requirements_dev.txt
 $ pip install ./fortran    # builds the Fortran components
+$ pip install "climt-fv @ git+https://github.com/CliMT/climt-fv@v0.4.0"
 $ pip install -e .
 ```
+
+The third line is needed until climt-fv is published on PyPI.
 
 Until `climt-fortran` 2.0.0 is published on PyPI, `pip install ./fortran`
 is required before `pip install -e .`, which otherwise fails because pip

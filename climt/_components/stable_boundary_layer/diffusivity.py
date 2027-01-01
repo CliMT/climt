@@ -1,0 +1,101 @@
+"""Louis (1979) diffusivity and surface-layer quantities on whole arrays.
+
+One source for NumPy and JAX: every function takes the array module as ``xp``.
+``stability.py`` holds the same formulas for scalars, which the numba column
+kernel calls and which is the reference for this module. Arrays are
+``(nlev, ncol)``, level 0 at the ground.
+"""
+
+
+def stability_function(Ri, c, b, long_tail, xp):
+    """Louis (1979) stability factor F(Ri). ``long_tail`` is a Python bool."""
+    unstable = Ri < 0.0
+    # The unused branch gets safe values, so that gradients stay finite.
+    neg_ri_safe = xp.where(unstable, -Ri, 1.0)
+    f_unstable = 1.0 - b * Ri / (1.0 + c * xp.sqrt(neg_ri_safe))
+
+    b_prime = 0.5 * b
+    if long_tail:
+        one_plus_ri_safe = xp.where(unstable, 1.0, 1.0 + Ri)
+        f_stable = 1.0 / (1.0 + 2.0 * b_prime * Ri / xp.sqrt(one_plus_ri_safe))
+    else:
+        denom_safe = xp.where(unstable, 1.0, 1.0 + b_prime * Ri)
+        f_stable = 1.0 / (denom_safe * denom_safe)
+    return xp.where(unstable, f_unstable, f_stable)
+
+
+def surface_c(a2, z, z0, b, c_star, xp):
+    """Eq. 20: ``c = C* a^2 b sqrt(z / z0)`` for the surface layer."""
+    return c_star * a2 * b * xp.sqrt(z / z0)
+
+
+def interface_c(length, z_lower, z_upper, b, c_star, xp):
+    """Eq. 24 (corrected) between two levels."""
+    dz = z_upper - z_lower
+    ratio = xp.power((z_lower + dz) / z_lower, 1.0 / 3.0) - 1.0
+    return (
+        c_star
+        * length
+        * length
+        * b
+        * xp.power(ratio, 1.5)
+        / (xp.sqrt(z_lower) * xp.power(dz, 1.5))
+    )
+
+
+def mixing_length(z, k, lam):
+    """Eq. 22 (Blackadar 1962): ``l = k z / (1 + k z / lambda)``."""
+    return k * z / (1.0 + k * z / lam)
+
+
+def hypsometric_thickness(T, q, p_lower, p_upper, Rd, g, eps_v, xp):
+    """Depth (m) between two pressures of air at temperature T and humidity q."""
+    return Rd * (1.0 + eps_v * q) * T / g * xp.log(p_lower / p_upper)
+
+
+def virtual_potential_temperature(T, q, p, P0, kappa, eps_v, xp):
+    """``T (P0 / p)^kappa (1 + eps_v q)``."""
+    return T * xp.power(P0 / p, kappa) * (1.0 + eps_v * q)
+
+
+def gusty_wind_speed(u, v, gust, xp):
+    """Wind speed with ``gust`` added in quadrature."""
+    return xp.sqrt(u * u + v * v + gust * gust)
+
+
+def louis_diffusivities(T, q, u, v, p, z, params, long_tail, xp):
+    """Louis's K between the layers, ``(K_m, K_h)`` in m^2 s^-1, each ``(nlev - 1, ncol)``.
+
+    ``z`` is the height of the layers (m) and ``params`` a ``StableBoundaryLayerParams``.
+    """
+    g = params.g
+    kappa = params.Rd / params.Cp
+    theta_v = virtual_potential_temperature(T, q, p, params.P0, kappa, params.eps_v, xp)
+
+    dz = z[1:] - z[:-1]
+    z_if = 0.5 * (z[:-1] + z[1:])
+    du = u[1:] - u[:-1]
+    dv = v[1:] - v[:-1]
+    shear = xp.sqrt((du * du + dv * dv) / (dz * dz) + params.s_min * params.s_min)
+    theta_mean = 0.5 * (theta_v[:-1] + theta_v[1:])
+    Ri = g * (theta_v[1:] - theta_v[:-1]) / (theta_mean * shear * shear * dz)
+    # Eq. 24 takes the lower level as z; l takes the mean of the two heights.
+    length = mixing_length(z_if, params.k, params.lam)
+    c_m = interface_c(length, z[:-1], z[1:], params.b, params.c_star_m, xp)
+    c_h = interface_c(length, z[:-1], z[1:], params.b, params.c_star_h, xp)
+    K_m = length * length * shear * stability_function(Ri, c_m, params.b, long_tail, xp)
+    K_h = length * length * shear * stability_function(Ri, c_h, params.b, long_tail, xp)
+    return K_m, K_h
+
+
+def bulk_richardson_number(
+    T0, q0, u0, v0, p0, ps, Ts, qs, Rd, Cp, g, eps_v, P0, gust, xp
+):
+    """Height of the lowest level, gusty wind speed and bulk Richardson number."""
+    kappa = Rd / Cp
+    z1 = hypsometric_thickness(T0, q0, ps, p0, Rd, g, eps_v, xp)
+    theta_v0 = virtual_potential_temperature(T0, q0, p0, P0, kappa, eps_v, xp)
+    theta_v_s = virtual_potential_temperature(Ts, qs, ps, P0, kappa, eps_v, xp)
+    wind = gusty_wind_speed(u0, v0, gust, xp)
+    Ri_B = g * z1 * (theta_v0 - theta_v_s) / (theta_v_s * wind * wind)
+    return z1, wind, Ri_B

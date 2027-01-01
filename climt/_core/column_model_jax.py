@@ -21,6 +21,7 @@ from .column_model import (
     _collect_static_fields,
     _validate_time_stepping,
     check_checkpoint_state,
+    extrapolated_precipitation,
     steps_until,
 )
 from .compile import CompileError, check_jax_time
@@ -411,29 +412,28 @@ def update_surface(
     )
 
 
-def _ab_branch(k, state, history, dt):
+def _ab_branch(k, state, history, dt, precipitation=()):
     def apply_order():
         out = dict(state)
         for name, h in history.items():
             if k == 1:
-                out[name] = state[name] + h[0] * dt
+                rate = h[0]
             elif k == 2:
-                out[name] = state[name] + dt * (1.5 * h[0] - 0.5 * h[1])
+                rate = 1.5 * h[0] - 0.5 * h[1]
             elif k == 3:
-                out[name] = state[name] + dt * (
-                    23.0 / 12.0 * h[0] - 4.0 / 3.0 * h[1] + 5.0 / 12.0 * h[2]
-                )
+                rate = 23.0 / 12.0 * h[0] - 4.0 / 3.0 * h[1] + 5.0 / 12.0 * h[2]
             else:
-                out[name] = state[name] + dt * (
-                    55.0 / 24.0 * h[0] - 59.0 / 24.0 * h[1]
-                    + 37.0 / 24.0 * h[2] - 3.0 / 8.0 * h[3]
-                )
+                rate = (55.0 / 24.0 * h[0] - 59.0 / 24.0 * h[1]
+                        + 37.0 / 24.0 * h[2] - 3.0 / 8.0 * h[3])
+            out[name] = rate if name in precipitation else state[name] + dt * rate
         return out
 
     return apply_order
 
 
-def _adams_bashforth_update(state, tendencies, ab_history, ab_len, dt, order):
+def _adams_bashforth_update(state, tendencies, ab_history, ab_len, dt, order, precipitation=()):
+    """``(state, history, length)`` after the step. The names in ``precipitation``
+    are rates among ``tendencies`` that get the weighted sum itself."""
     if not ab_history:
         return state, ab_history, ab_len
     new_history = {}
@@ -448,9 +448,10 @@ def _adams_bashforth_update(state, tendencies, ab_history, ab_len, dt, order):
         ab_len + jnp.asarray(1, dtype=jnp.int32),
     )
     if order == 1:
-        new_state = _ab_branch(1, state, new_history, dt)()
+        new_state = _ab_branch(1, state, new_history, dt, precipitation)()
     else:
-        branches = [_ab_branch(k, state, new_history, dt) for k in range(1, order + 1)]
+        branches = [_ab_branch(k, state, new_history, dt, precipitation)
+                    for k in range(1, order + 1)]
         new_state = jax.lax.switch(new_len - jnp.asarray(1, dtype=jnp.int32), branches)
     return new_state, new_history, new_len
 
@@ -478,7 +479,7 @@ def _is_plan(outputs):
 def _refuse_output_every(output_every):
     if output_every != 1:
         raise ValueError("output_every does not apply to an OutputPlan; give each "
-                         "analysis its own schedule")
+                         "output its own schedule")
 
 
 def _to_host(leaf):
@@ -701,6 +702,32 @@ class _JaxScanModel(object):
 
         return run_fn
 
+    def ensemble_run_function(self, n_steps, plan):
+        """Return ``f(states, params, carries) -> (states, carries, emitted)``, which
+        steps many members ``n_steps`` times in one call.
+
+        Every array in ``states`` and ``carries`` has a leading member axis, except
+        ``carries["step_index"]``: one number for all members, so that radiation and
+        the other periodic components still run on their own steps only. ``params``
+        are shared. Members may have different ``carries["time_seconds"]``; each gets
+        its own sunlight and noise. Each member's run is that of ``run_function`` to
+        round-off, and the model itself does not advance.
+
+        ``plan`` is an in-memory ``climt.io.OutputPlan(None, outputs)`` whose periods
+        are ``Every(...)``. They count from the start of the call and not from the
+        calendar, and means start empty on each call, so ``n_steps`` must be a whole
+        number of every output's period (``ValueError`` otherwise).
+        ``emitted[output][field]`` has the axes (member, period, ...);
+        ``f.emit_times`` gives the end of each period as time since the start of the
+        call.
+
+        ``carries["step_index"]`` may be set back to 0 between calls when it is a
+        multiple of every update interval in steps, as after whole days from step 0.
+        """
+        n_steps, _ = _validate_run_counts(n_steps, 1)
+        from climt.io._jax import ensemble_plan_run_function
+        return ensemble_plan_run_function(self, plan, n_steps)
+
     def run(self, n_steps, params=None, outputs=None, output_every=1):
         """Step ``n_steps`` times, advancing state, time, step_index and carry.
 
@@ -817,6 +844,7 @@ class JaxColumnModel(_JaxScanModel):
         self._entry_static_inputs = dict(entry_static_inputs or {})
         self._surface_static_inputs = dict(surface_static_inputs or {})
         self._tendency_keys = collect_tendency_keys(self._tendency_components)
+        self._precipitation = extrapolated_precipitation(self._tendency_components, self._order)
         self._dtypes = _declared_dtypes(self._all_entries)
         self._carry = self.initial_carry()
 
@@ -827,7 +855,8 @@ class JaxColumnModel(_JaxScanModel):
         in a column's carry is derived from the state.
         """
         del state
-        ab_history, ab_len = initial_ab_carry(self._tendency_keys, self.specs, self._order)
+        ab_history, ab_len = initial_ab_carry(
+            self._tendency_keys + self._precipitation, self.specs, self._order)
         return {
             "step_index": jnp.asarray(0, dtype=jnp.int32),
             "time_seconds": jnp.asarray(seconds_since_epoch(self.time), dtype=jnp.float64),
@@ -856,8 +885,11 @@ class JaxColumnModel(_JaxScanModel):
         ab_history = carry["ab_history"]
         ab_len = carry["ab_len"]
         if self._tendency_components:
+            for name in self._precipitation:
+                tendencies[name] = tendency_diagnostics.pop(name)
             updated_state, ab_history, ab_len = _adams_bashforth_update(
-                next_state, tendencies, ab_history, ab_len, self._dt, self._order
+                next_state, tendencies, ab_history, ab_len, self._dt, self._order,
+                self._precipitation,
             )
             _update_state(next_state, full_raw, updated_state)
         _update_state(next_state, full_raw, tendency_diagnostics)

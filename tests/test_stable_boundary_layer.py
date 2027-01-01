@@ -131,7 +131,6 @@ def _set(state, air_T=250.0, q=0.0, u=10.0, v=0.0, Ts=320.0, qs=0.02):
 
 @pytest.mark.parametrize("kwargs", [dict(surface_fluxes='flux'),
                                     dict(stable_function='short'),
-                                    dict(diffuse='theta'),
                                     dict(gustiness=0.0),
                                     dict(minimum_shear=0.0),
                                     dict(minimum_shear=-1e-3)])
@@ -179,9 +178,8 @@ def test_bulk_momentum_budget_closes_against_the_stress_diagnostic():
                                        rel=1e-10)
 
 
-@pytest.mark.parametrize('diffuse', ['dry_static_energy', 'temperature'])
-def test_none_mode_conserves(diffuse):
-    component = climt.StableBoundaryLayer(surface_fluxes=None, diffuse=diffuse)
+def test_none_mode_conserves():
+    component = climt.StableBoundaryLayer(surface_fluxes=None)
     state = _set(_state(component), q=0.005, v=3.0)
     T = np.asarray(state['air_temperature'])
     T[:] = 300.0 - 0.02 * np.arange(T.shape[0])[:, None].reshape(T.shape[0], *([1] * (T.ndim - 1)))

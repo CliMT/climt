@@ -74,14 +74,6 @@ def _land_ice_state():
 
 
 def test_land_ice_surface_energy_forcing_direction():
-    # Complementary, non-vacuous coverage for TestLandIceEnergyConservation
-    # (tests/test_conservation.py), which deliberately keeps forcing at
-    # zero because solve_column's Flux top boundary condition is a
-    # quasi-steady algebraic constraint rather than a time-integrated one,
-    # producing a dt-independent, forcing-proportional residual (inherited
-    # from IceSheet; see task-4-report.md and task-5-report.md). Instead
-    # of exact closure, check that the column's response to a strongly
-    # nonzero net surface flux moves in the direction the forcing implies.
     freezing = get_constant("freezing_temperature_of_liquid_phase", "degK")
 
     ice_base, state_base = _land_ice_state()

@@ -15,6 +15,7 @@ FORTRAN_BACKED = {
     "RRTMGShortwave": "_rrtmg_sw",
     "SocratesLongwave": "_socrates",
     "SocratesShortwave": "_socrates",
+    "YSUBoundaryLayerFortran": "_ysu",
 }
 
 _KINDS = ("Stepper", "TendencyComponent", "ImplicitTendencyComponent", "DiagnosticComponent")

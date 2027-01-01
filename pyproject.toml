@@ -28,6 +28,8 @@ dependencies = [
     "sympl>=0.5.2",
     "importlib_resources",
     'climt-fortran>=2,<3; sys_platform != "emscripten"',
+    # The numerics of the components. Pure Python: it runs under Pyodide too.
+    "climt-fv>=0.6,<1",
 ]
 
 [project.optional-dependencies]
@@ -83,6 +85,8 @@ include = ["climt", "climt.*"]
 
 [tool.setuptools.package-data]
 climt = [
+    # Of ECMWF's code in CloudSC.
+    "_components/cloudsc/LICENSE-APACHE-2.0",
     "_data/ozone_profile.npy",
     "_data/atmospheric_properties/*.toml",
     "_data/cork/correlated_k/*.nc",

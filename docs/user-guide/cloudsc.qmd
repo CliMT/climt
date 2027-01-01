@@ -1,0 +1,234 @@
+---
+title: "Clouds with ice: ECMWF's scheme"
+---
+
+`CloudSC` is a port of CLOUDSC, the cloud scheme of ECMWF's weather forecasts. It is a
+`Stepper` that carries cloud liquid, cloud ice, rain, snow and a cloud cover from step to
+step. It is for water on Earth only, because many of its numbers are fits for water in
+Earth's air; it refuses any other condensible. No model of climt uses it unless you put it
+there.
+
+If you need cloud and rain of another planet's liquid, see
+[`BulkMicrophysics`](cloud_physics.qmd#in-a-column).
+
+## Use
+
+```python
+from datetime import timedelta
+
+import climt
+import numpy as np
+from climt._core.saturation import huang_q_sat, saturation_params
+from sympl import register_tracer
+
+# The tracers first, then the components that move them.
+for name in ("cloud_liquid_water_mixing_ratio", "cloud_ice_mixing_ratio",
+             "mass_fraction_of_liquid_precipitation_in_air", "mass_fraction_of_snow_in_air"):
+    register_tracer(name, "kg/kg")
+register_tracer("cloud_area_fraction_in_atmosphere_layer", "dimensionless")
+
+boundary_layer, clouds = climt.StableBoundaryLayer(surface_fluxes="external"), climt.CloudSC()
+state = climt.get_default_state([boundary_layer, clouds], grid_state=climt.get_grid(nx=1, ny=1, nz=30))
+p = state["air_pressure"].values
+temperature = np.maximum(268 * (p / 1e5)**0.19, 210)
+state["air_temperature"].values[:] = temperature
+humidity = np.where((p > 4e4) & (p < 9e4), 0.95, 0.5)                   # moist air between 400 and 900 hPa
+state["specific_humidity"].values[:] = humidity * huang_q_sat(temperature, p, saturation_params())
+state["air_temperature_tendency_from_longwave"].values[:] = -4          # K/day, for the scheme to know
+
+snow = 0
+for _ in range(72):                                                     # 12 h
+    state["air_temperature"].values[:] -= 4 / 144                       # and the cooling itself
+    for component in (boundary_layer, clouds):
+        diagnostics, new_state = component(state, timedelta(minutes=10))
+        state.update(new_state)
+        state.update(diagnostics)
+    snow += state["snowfall_amount"].values.item()
+ice, cover = (state[name].values.max() for name in ("cloud_ice_mixing_ratio", "cloud_area_fraction_in_atmosphere_layer"))
+print(f"{snow:.2f} kg/m2 of snow, up to {1e6 * ice:.0f} mg/kg of ice, cover up to {cover:.2f}")
+```
+
+It prints `0.21 kg/m2 of snow, up to 16 mg/kg of ice, cover up to 0.96`. The scheme is told the cooling
+(`air_temperature_tendency_from_longwave`) and the air gets it separately: see
+[what the state must hold](#what-the-state-must-hold).
+
+With JAX arrays, switch on 64 bits before you create them, or the component raises
+`JaxPrecisionError`: `jax.config.update("jax_enable_x64", True)`.
+
+## What a step does
+
+1. Vapour above saturation condenses. In clear air below freezing, vapour can be above
+   saturation over ice, as it is in nature, at most to saturation over liquid.
+2. From the top layer down, each process makes a first guess on its own: cloud forms where
+   the air rises or cools and evaporates where it sinks or warms, dry air erodes its edges,
+   ice grows at the cost of liquid, cloud turns into rain and snow, snow collects liquid,
+   ice and snow melt, rain freezes, rain and snow evaporate.
+3. Then all species of the layer are solved for together. Every process is a flow from one
+   species to another, so what one loses the other gains. If a species would lose more than
+   it has, its losses are scaled down. The fall is implicit, so a step may be longer than
+   a drop takes through a layer:
+
+$$
+q^{new} = \frac{q + S + q_{above}}{1 + \Delta t\, V \rho g / \Delta p + \Delta t\, r} ,
+$$
+
+with $q$ the content of the layer before the step (kg/kg), $S$ what the processes bring or
+take, $q_{above}$ what falls in from above, $V$ the fall speed, $\rho$ the density of the
+air, $\Delta p$ the pressure difference across the layer and $r$ the rate (1/s) at which
+snow forms from the species. In words: what falls out of a layer depends on what is there at
+the end of the step, and the layer below receives exactly that.
+
+ECMWF's code solves step 3 with a 5 × 5 matrix. With the options that ECMWF uses the matrix
+is triangular, so four divisions do the same.
+
+## Heat and water
+
+The water of a column changes by what lands. Its heat,
+
+$$
+\sum \frac{\Delta p}{g} \left[ c_{pd} T + L_v q_v - L_f (q_{ice} + q_{snow}) \right] ,
+$$
+
+changes by $L_f$ times the snow that lands. Both hold to round-off.
+
+The snow that lands has left its heat of fusion in the air, and the surface has to give it
+back when it melts the snow. Only `ThicknessDistributionSeaIce(frozen_snowfall=True)` does
+([sea ice](sea_ice_itd.qmd)). Over other surfaces the model gains 3.9 W m⁻² for each mm of
+water per day that falls as snow.
+
+## What the state must hold
+
+- **Changes by radiation and dynamics, once.** Apply each of them to temperature and
+  humidity before or after `CloudSC`, not twice.
+- **How fast saturation changes.** `lagrangian_tendency_of_air_pressure` comes from
+  `climt.LagrangianPressureTendency`, which computes it from the winds.
+  `air_temperature_tendency_from_longwave` and `air_temperature_tendency_from_shortwave`
+  are diagnostics of the radiation components. The scheme does not apply them. Without
+  them it still runs, and nothing tells you: the default state holds 0, and a column that
+  is lifted and cooled has a third less ice.
+- **The cover, wherever the cloud goes.** Cloud that arrives in a layer without cover
+  becomes vapour at the next step. So register the cover as a tracer beside the four
+  species, as in the example, before you build the components that move tracers. A
+  component that was built earlier raises an error, and `CloudSC` warns if it finds cloud
+  liquid or ice registered without the cover.
+- **Land.** Cells with `area_type == "land"` get more droplets and a higher threshold for
+  rain. All others count as sea, also ice sheets (`land_ice`) and sea ice.
+
+What the cover is worth, for one day in a column over water at 288 K that cools by 2 K a
+day (`scripts/experiments/cloudsc/column_over_water.py`):
+
+| | Cover carried | Cloud lost, g m⁻² | Liquid, daily mean, g m⁻² | Rain of `CloudSC`, kg m⁻² |
+|---|---|---|---|---|
+| boundary layer, cloud at 600 to 850 hPa | yes | 0 | 339 | 1.03 |
+| | no | 8 | 338 | 1.03 |
+| boundary layer, cloud at 850 to 970 hPa | yes | 0 | 378 | 0.81 |
+| | no | 52 | 366 | 0.76 |
+| the same with `EmanuelConvectionPython` | yes | 0 | 178 | 0.46 |
+| | no | 201 | 193 | 0.27 |
+
+The spectral dynamical core carries the cover like any other tracer. At the edges of a
+cloud it leaves values outside 0 to 1 (from −0.13 to 1.2 in the test below), as spectral
+transport does for every field with sharp edges, and the scheme counts them as 0 and 1. In
+6 h of a cloudy region in a wind of 25 m s⁻¹, 21 g m⁻² of cloud arrived without cover, and
+350 g m⁻² when the cover was not registered
+(`scripts/experiments/cloudsc/cover_in_spectral_core.py`).
+
+## Length of the step
+
+A column is lifted for 12 h at up to 0.15 Pa s⁻¹ and then left alone for 12 h; 50 layers,
+surface at 288 K. Liquid and ice are means over the lifting
+(`scripts/experiments/cloudsc/lifted_column.py`).
+
+| | On the ground, kg m⁻² | Liquid, g m⁻² | Ice, g m⁻² |
+|---|---|---|---|
+| step 60 s | 1.85 | 39 | 53 |
+| step 600 s | 1.81 | 21 | 65 |
+| step 1800 s | 1.89 | 22 | 64 |
+| step 3600 s | 1.90 | 36 | 62 |
+| 600 s, without the vertical motion | 1.85 | 29 | 47 |
+| 600 s, without vertical motion and heating | 1.85 | 32 | 44 |
+
+The precipitation hardly depends on the step; the split between supercooled liquid and ice
+does.
+
+**Steps below 300 s need `CloudSC(least_condensate=1e-13)`.** New cloud in clear air grows
+as the square of the step, and the scheme drops what is below 10⁻⁸ kg/kg. With steps of
+60 s the first cloud of this column came after 6.5 h, and after 2.9 h with the lower limit;
+with steps of 600 s it comes after 2.8 h.
+
+## Against `SundqvistCondensation`
+
+The two schemes do not give the same precipitation. In the column above, with steps of
+600 s:
+
+| | On the ground, kg m⁻² | of it snow | Liquid, g m⁻² | Ice, g m⁻² |
+|---|---|---|---|---|
+| surface at 288 K, `CloudSC` | 1.81 | 0.00 | 21 | 65 |
+| `SundqvistCondensation` | 0.95 | 0.34 | 48 | 35 |
+| surface at 262 K, `CloudSC` | 0.15 | 0.15 | 0 | 20 |
+| `SundqvistCondensation` | 0.02 | 0.02 | 3 | 25 |
+
+Most of the difference is evaporation below the cloud. At 288 K it takes 0.63 kg m⁻² from
+Sundqvist's precipitation and 0.12 from that of `CloudSC`. At 262 K it is nearly all of it:
+without evaporation the two schemes are 1 % apart. The rest, at 288 K, is vapour that
+Sundqvist's scheme does not condense with its default closure.
+
+With its own options (`closure`, `use_rain_evaporation`) Sundqvist's scheme ranges from
+0.95 to 2.14 kg m⁻² at 288 K and from 0.02 to 0.26 at 262 K, and `CloudSC` lies inside both
+ranges. This comparison does not say which of the two is closer to nature.
+Sundqvist's scheme also does not melt snow, so 0.34 kg m⁻² of it lands on a surface at
+288 K.
+
+## Agreement with ECMWF's code
+
+ECMWF publishes the scheme in Python too, as
+[`dwarf-p-cloudsc`](https://github.com/ecmwf-ifs/dwarf-p-cloudsc). With ECMWF's constants
+and saturation curves, the port differs from that code by at most 7 × 10⁻¹⁴ K, 3 × 10⁻¹⁷
+kg/kg of water and 7 × 10⁻¹⁴ of cover, in ten of ECMWF's own columns and 80 random ones at
+steps of 60 s to 2 h, with NumPy and with JAX. Each process and each input is tested too:
+without it the difference is larger than the tests allow. `CloudSC` itself uses climt's
+constants and climt's saturation curves (Huang 2018). In the lifted column that changes the
+precipitation by 1 %.
+
+Three things differ from ECMWF's model:
+
+- Above 100 Pa ECMWF's code turns traces of condensate into vapour without reporting that the
+  condensate went, which adds water. The port reports it.
+- In ECMWF's model the dynamics condense the vapour above saturation before the cloud
+  scheme. Here the component does (step 1).
+- Parts of the code that ECMWF's options switch off, such as aerosols, are not here.
+
+## What it does not do
+
+- **Anvil clouds.** Convection hands no condensate over.
+  `EmanuelConvection(detrain_condensate=True)` gains nothing, because its cloud arrives
+  without cover.
+- **Snow in radiation.** `InCloudWaterPath` gives radiation the cloud liquid, the cloud ice
+  and the cover. Falling snow is left out, and so is ice that fell into clear air in the same
+  step. Drop and crystal sizes are that component's constants, 14 and 25 µm.
+- **Other planets.** See above.
+
+## Time
+
+A step with 30 layers takes 13 ms for one column and 45 ms for 2048 with NumPy, and 0.3 ms
+and 26 ms with JAX, on a laptop (`scripts/experiments/cloudsc/timing.py`).
+
+## Licence
+
+`kernel.py` and `params.py` in `climt/_components/cloudsc` derive from ECMWF's
+`cloudsc_py.py`, (C) Copyright 1988- ECMWF, under the Apache Licence 2.0. The licence is in
+that folder and comes with climt; each file says what was changed. The ten columns in
+`tests/data/cloudsc/ecmwf.npz` are ECMWF's data, from the same repository under the same
+licence.
+
+## References
+
+- Tiedtke (1993), Representation of clouds in large-scale models, *Mon. Wea. Rev.*, 121,
+  3040.
+- Khairoutdinov and Kogan (2000), A new cloud physics parameterization in a large-eddy
+  simulation model of marine stratocumulus, *Mon. Wea. Rev.*, 128, 229: rain from cloud.
+- Abel and Boutle (2012), An improved representation of the raindrop size distribution for
+  single-moment microphysics schemes, *Q. J. R. Meteorol. Soc.*, 138, 2151: evaporation of
+  rain.
+- Huang (2018), A simple accurate formula for calculating saturation vapor pressure of water
+  and ice, *J. Appl. Meteor. Climatol.*, 57, 1265.

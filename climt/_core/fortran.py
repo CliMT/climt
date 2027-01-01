@@ -7,6 +7,10 @@ Each module ``climt_fortran._<name>`` counts as installed when its compiled
 code is present: the cffi module ``_<name>_cffi`` that a Python wrapper
 ``_<name>`` calls, or ``_<name>`` itself as an extension module. A wrapper
 alone, as in a stub install, does not count.
+
+``MODULES`` are in every release of interface version 2. ``OPTIONAL_MODULES``
+came later, so an install without them is complete: only the component that
+needs one is unavailable.
 """
 import importlib
 import importlib.machinery
@@ -14,6 +18,7 @@ import sys
 
 EXPECTED_INTERFACE_VERSION = 2
 MODULES = ("_emanuel_convection", "_rrtmg_lw", "_rrtmg_sw", "_socrates")
+OPTIONAL_MODULES = ("_ysu",)
 _OPENMP_MODULES = ("_rrtmg_lw", "_rrtmg_sw", "_socrates")
 
 _PACKAGE = "climt_fortran"
@@ -48,7 +53,7 @@ def _load():
     result = {
         "state": "missing", "installed": False, "version": None,
         "interface_version": None, "detail": "",
-        "modules": {name: False for name in MODULES}, "loaded": {},
+        "modules": {name: False for name in MODULES + OPTIONAL_MODULES}, "loaded": {},
     }
     try:
         package = importlib.import_module(_PACKAGE)
@@ -76,49 +81,63 @@ def _load():
     # every finder on sys.meta_path, and setuptools' editable-install finder
     # resolves climt_fortran.<name> to its checkout whatever __path__ says.
     search_path = getattr(package, "__path__", None)
-    failures = []
+    failures = []           # of required modules, which break the companion
+    optional_failures = []  # of optional ones, which are only reported
     found_any = False
-    for name in MODULES:
+    for name in MODULES + OPTIONAL_MODULES:
+        optional = name in OPTIONAL_MODULES
+        errors = optional_failures if optional else failures
         full = "%s.%s" % (_PACKAGE, name)
         try:
             found = search_path is not None and _compiled_code_found(full, list(search_path))
         except Exception as error:
-            failures.append("%s: %s" % (name, error))
+            errors.append("%s: %s" % (name, error))
             continue
         if not found:
-            failures.append("%s: compiled module not found" % name)
+            if not optional:
+                errors.append("%s: compiled module not found" % name)
             continue
         found_any = True
         try:
             result["loaded"][name] = importlib.import_module(full)
             result["modules"][name] = True
         except Exception as error:
-            failures.append("%s: %s: %s" % (name, type(error).__name__, error))
+            errors.append("%s: %s: %s" % (name, type(error).__name__, error))
     if not found_any:
         result["state"] = "stub"
         result["detail"] = "%s contains no compiled extensions" % _PACKAGE
     elif failures:
         result["state"] = "broken"
-        result["detail"] = "; ".join(failures)
+        result["detail"] = "; ".join(failures + optional_failures)
     else:
         result["state"] = "available"
+        result["detail"] = "; ".join(optional_failures)
     _cache = result
     return result
 
 
 def fortran_status() -> dict:
     """Describe the companion: keys 'state', 'installed', 'version',
-    'interface_version', 'modules' and 'detail'."""
+    'interface_version', 'modules' and 'detail'.
+
+    An optional module that is not installed is False in 'modules' and nothing
+    else. One that is installed but fails to import is also named in 'detail';
+    the state stays 'available'."""
     result = _load()
     status = {key: value for key, value in result.items() if key != "loaded"}
     status["modules"] = dict(result["modules"])
     return status
 
 
+def _check_name(name):
+    known = MODULES + OPTIONAL_MODULES
+    if name not in known:
+        raise ValueError("unknown Fortran extension %r; expected one of %s" % (name, ", ".join(known)))
+
+
 def load_extension(name: str):
     """Return the imported extension module ``name``, or None if unavailable."""
-    if name not in MODULES:
-        raise ValueError("unknown Fortran extension %r; expected one of %s" % (name, ", ".join(MODULES)))
+    _check_name(name)
     return _load()["loaded"].get(name)
 
 
@@ -138,8 +157,7 @@ def imported_extension(name: str):
     Unlike ``load_extension`` this never imports anything, so a caller can
     adjust extensions that are in use without loading the companion.
     """
-    if name not in MODULES:
-        raise ValueError("unknown Fortran extension %r; expected one of %s" % (name, ", ".join(MODULES)))
+    _check_name(name)
     return sys.modules.get("%s.%s" % (_PACKAGE, name))
 
 
@@ -164,6 +182,11 @@ def unavailable_error(component: str, alternative: str | None = None) -> Fortran
         reason = ("The installed climt-fortran package does not match this version of climt (%s). "
                   "Upgrade both with:" % detail)
         command = "pip install -U climt climt-fortran"
+    elif state == "available" and not detail:
+        # Only a component of an optional module gets here.
+        reason = ("The installed climt-fortran package (%s) does not contain it. "
+                  "Upgrade it with:" % result["version"])
+        command = "pip install -U climt-fortran"
     else:
         reason = "The installed climt-fortran package failed to load%s. Reinstall it with:" % (
             " (%s)" % detail if detail else "")

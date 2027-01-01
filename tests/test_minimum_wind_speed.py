@@ -127,8 +127,8 @@ def test_bucket_jax_matches_numpy():
 
 
 def test_calm_air_over_thick_ice_layers_stays_bounded():
-    """9 m of ice in 10 levels, longwave held for an hour: diverges in calm air without a
-    minimum (factor -1.44 per radiation call), settles with 2 m/s."""
+    """9 m of ice in 10 levels, longwave held for an hour: settles in calm air, with a minimum wind and
+    without. It diverged without one while the skin had no heat capacity (factor -1.44 per call)."""
     sigma = 5.670374e-8
 
     def swing(minimum):
@@ -153,7 +153,7 @@ def test_calm_air_over_thick_ice_layers_stays_bounded():
                 return np.inf
         return np.ptp(skins[-36:])
 
-    assert swing(0.0) > 20.0
+    assert swing(0.0) < 1.0
     assert swing(MINIMUM) < 1.0
 
 

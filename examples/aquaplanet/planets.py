@@ -32,6 +32,7 @@ from climt import (
     SocratesShortwave,
     StableBoundaryLayer,
     Surface,
+    YSUBoundaryLayer,
     get_default_state,
     load_atmospheric_properties,
     reset_atmospheric_properties,
@@ -52,6 +53,17 @@ CORK_RADIATION_NOTE = (
     "tables fix CO2 with no CO2 axis; (3) clear sky on every planet (SimCloud "
     "still writes cloud fraction, but CORK does not read cloud optics)."
 )
+
+# The boundary layers of one comparison. They share the drag and the mixing outside the
+# convective layer, and none returns friction heat (StableBoundaryLayer cannot), so a run
+# differs from the one before it in one thing: the K of the convective layer, the
+# nonlocal terms, the cloud's buoyancy.
+YSU_SWITCHES = {
+    "ysu-local": dict(counter_gradient=False, entrainment=False),
+    "ysu": dict(),
+    "ysu-cloudy": dict(cloud_buoyancy=True),
+}
+BOUNDARY_LAYERS = ("louis", *YSU_SWITCHES)
 
 RADIATION_INTERVAL = timedelta(hours=1)
 OCEAN_INTERVAL = timedelta(hours=1)
@@ -184,6 +196,33 @@ def _check_radiation(radiation: str) -> None:
         )
 
 
+def check_boundary_layer(planet: Planet, radiation: str, boundary_layer: str) -> None:
+    """Refuse an unknown boundary layer, and ``ysu-cloudy`` under clear-sky radiation.
+
+    ``ysu-cloudy`` takes two things from the cloud: the buoyancy of condensation, and the
+    cooling at the cloud's top, which it reads from the radiation. Clear-sky radiation
+    makes no such cooling, so the run would show half of the closure under its full name.
+    CORK is clear-sky here, and so is SOCRATES on Titan, whose files have no cloud optics.
+    """
+    if boundary_layer not in BOUNDARY_LAYERS:
+        raise ValueError(
+            f"Unknown boundary layer {boundary_layer!r}; expected one of {BOUNDARY_LAYERS}"
+        )
+    clear_sky = radiation == "cork" or planet.cloud_overlap == "clear_only"
+    if boundary_layer == "ysu-cloudy" and clear_sky:
+        raise ValueError(
+            "boundary layer 'ysu-cloudy' needs radiation that sees the cloud: "
+            f"{radiation!r} is clear-sky on {planet.profile}, so the cloud's top would not cool. "
+            "Use 'ysu', or SOCRATES on earth or trappist1e."
+        )
+
+
+def _make_boundary_layer(boundary_layer: str):
+    if boundary_layer == "louis":
+        return StableBoundaryLayer()
+    return YSUBoundaryLayer(friction_heating=False, **YSU_SWITCHES[boundary_layer])
+
+
 def deactivate() -> None:
     """Restore the profile and constants active before the last activate()."""
     global _saved_constants
@@ -226,9 +265,15 @@ def activate(name: str, radiation: str = "socrates") -> Planet:
     return planet
 
 
-def make_physics(planet: Planet, radiation: str = "socrates") -> list:
-    """Build the TendencyComponent list (identical types and order for every planet)."""
+def make_physics(planet: Planet, radiation: str = "socrates", boundary_layer: str = "louis") -> list:
+    """Build the TendencyComponent list (identical types and order for every planet).
+
+    ``boundary_layer`` is one of ``BOUNDARY_LAYERS``: ``louis`` (``StableBoundaryLayer``),
+    or ``YSUBoundaryLayer`` with its nonlocal terms off (``ysu-local``), as published
+    (``ysu``), or with the buoyancy of cloud (``ysu-cloudy``).
+    """
     _check_radiation(radiation)
+    check_boundary_layer(planet, radiation, boundary_layer)
     if radiation == "socrates":
         sw_file, lw_file = _resolve_spectral_files(planet)
         sw = SocratesShortwave(
@@ -255,7 +300,7 @@ def make_physics(planet: Planet, radiation: str = "socrates") -> list:
         TimeDifferencingWrapper(HuangCondensation()),
         EmanuelConvectionPython(),
         DiagnosticAsTendency(SimCloud(use_omega=False)),
-        TimeDifferencingWrapper(StableBoundaryLayer()),
+        TimeDifferencingWrapper(_make_boundary_layer(boundary_layer)),
     ]
 
 
@@ -346,8 +391,12 @@ def make_state(
     physics: list,
     surface: CoupledSurface,
     dycore=None,
+    seed: int = 0,
 ) -> dict:
-    """Build the initial state on any grid (column or GCM) with the same profile."""
+    """Build the initial state on any grid (column or GCM) with the same profile.
+
+    ``seed`` is that of the random winds a GCM starts with.
+    """
     state = get_default_state(
         [dycore] if dycore is not None else physics, grid_state=grid
     )
@@ -384,7 +433,7 @@ def make_state(
     state["specific_humidity"].values[...] = q
 
     if dycore is not None:
-        rng = np.random.default_rng(0)
+        rng = np.random.default_rng(seed)
         state["eastward_wind"].values[...] = 0.5 * rng.standard_normal(
             state["eastward_wind"].shape
         )

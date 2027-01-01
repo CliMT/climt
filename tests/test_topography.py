@@ -60,3 +60,25 @@ def test_orography_and_ice_are_physical():
     assert at("land_ice_thickness", 0, 200) == 0.0           # mid-Pacific: none
     # ice caps out near the real ~4 km Antarctic maximum, not runaway
     assert ice.max() < 5000.0
+
+
+def test_ice_shelves_float():
+    """In cells that are all shelf, the ice displaces its own weight of sea water. Surface minus bed would be
+    672 m at the first."""
+    ds = xr.open_dataset(DATA, engine="scipy")
+    for lat, lon, height in [(-81, 185, 47.1), (-81, 303, 118.4), (-79, 319, 86.3), (-77, 299, 62.0)]:
+        cell = ds.sel(lat=lat, lon=lon)
+        surface, thickness = float(cell.surface_geopotential) / G, float(cell.land_ice_thickness)
+        assert abs(surface - height) < 1.0
+        np.testing.assert_allclose(916.7 * thickness, 1026.0 * (thickness - surface), rtol=1e-4)
+
+
+def test_cells_added_from_etopo_are_ice_with_height_and_thickness():
+    ds, mask = (xr.open_dataset(path, engine="scipy") for path in (DATA, MASK))
+    added = mask["ice_missing_from_natural_earth"].values == 1
+    south = np.broadcast_to(mask["lat"].values[:, None] < -60.0, added.shape)
+    assert added.sum() == 175 and not (added & ~south).any()
+    assert (mask["area_type_code"].values[added] == 2).all()
+    surface, thickness = (ds[name].values[added] for name in ("surface_geopotential", "land_ice_thickness"))
+    assert surface.min() > 10.0 * G and thickness.min() > 50.0
+    assert (thickness < 1026.0 / (1026.0 - 916.7) * surface / G * (1.0 + 1e-5)).all()     # thinner than floating: no ice

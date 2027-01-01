@@ -31,6 +31,12 @@ class CorkLongwaveRadiation(TendencyComponent):
     g-points) with H2O, CO2, O3, CH4 and N2O at the state's amounts;
     ``earth_high_res_lw`` (18 x 8) is the slower high-resolution one.
 
+    A correlated-k table may store O3, CH4 and N2O apart from its main k, with or
+    without H2O and CO2 axes. Their mole fractions are then inputs, and the state
+    needs a humidity only if the table has an H2O axis. The mass of these gases
+    follows the molar mass of the planet's dry air, read at each call, and so
+    does the H2O mole fraction that the table's H2O axis takes.
+
     ``diffusivity_factor`` is the two-stream diffusivity factor D (default
     1.66). ``CorkCloudOptics`` uses D too, to scale the optical depth of a
     partial cloud, so a non-default value must be passed to both.
@@ -71,12 +77,14 @@ class CorkLongwaveRadiation(TendencyComponent):
             self._gas_names = list(self._table["gas_names"])
             _has_h2o_axis = "h2o_vmr_grid" in self._table
             self._has_co2_axis = "co2_vmr_grid" in self._table
-            self._fully_premixed = (self._gas_names == ["effective"]) and not _has_h2o_axis
-            self._premixed_bg = (
-                (self._gas_names == ["effective"] and _has_h2o_axis)
+            _per_kg_of_air = (
+                self._gas_names == ["effective"]
                 or str(self._table.get("background_is_premixed", np.array("")))
                 .lower() == "true"
             )
+            # k per kg of air: with an H2O axis, or without any (no humidity needed).
+            self._premixed_bg = _per_kg_of_air and _has_h2o_axis
+            self._fully_premixed = _per_kg_of_air and not _has_h2o_axis
         else:
             raise ValueError(f"Unknown optics mode: {optics}")
 
@@ -85,7 +93,7 @@ class CorkLongwaveRadiation(TendencyComponent):
             from ..optics import minor_gases
 
             self._minor_gases = minor_gases.minor_gas_names(self._table)
-            if self._minor_gases and not self._premixed_bg:
+            if self._minor_gases and not (self._premixed_bg or self._fully_premixed):
                 raise ValueError(
                     "minor gases (minor_k_coefficients) need a pre-mixed background "
                     "table, whose k is per kg of air")
@@ -394,12 +402,11 @@ class CorkLongwaveRadiation(TendencyComponent):
             )
             if self._minor_gases:
                 from ..optics.correlated_k import k_log_tp
-                from ..optics.minor_gases import minor_gas_tau
+                from ..optics.minor_gases import mass_mixing_ratios, minor_gas_tau
 
-                vmr = np.stack([state[f"minor_{gas}"].reshape(nlev, -1)
-                                for gas in self._minor_gases])
                 tau = minor_gas_tau(np, self._minor_np, tau, T_flat,
-                                    np.log(np.maximum(p_flat, 1.0)), vmr,
+                                    np.log(np.maximum(p_flat, 1.0)),
+                                    mass_mixing_ratios(np, state, self._minor_gases, nlev),
                                     gas_amounts[0], k_log_tp(self._table))
         else:
             raise NotImplementedError
@@ -547,15 +554,16 @@ class CorkLongwaveRadiation(TendencyComponent):
             else None
         )
         tau_cloud = jnp.asarray(state["tau_cloud_lw"]).reshape(nlev, ncol, nband)
-        minor_vmr = None
+        minor_mmr = None
         if self._minor_gases:
-            minor_vmr = jnp.stack([jnp.asarray(state[f"minor_{gas}"]).reshape(nlev, ncol)
-                                   for gas in self._minor_gases])
+            from ..optics.minor_gases import mass_mixing_ratios
+
+            minor_mmr = mass_mixing_ratios(jnp, state, self._minor_gases, nlev)
 
         tendency, up_broad, down_broad, up_band, down_band, tau = cork_lw_jax(
             T_flat, p_flat, p_int_flat, T_surf_flat, h2o, co2,
             emissivity, tau_cloud, self._jax_table, sigma, g, cpd, h2o_ratio,
-            diffusivity_factor=self._diffusivity_factor, minor_vmr=minor_vmr,
+            diffusivity_factor=self._diffusivity_factor, minor_mmr=minor_mmr,
         )
 
         weights = self._jax_table.gpoint_weights

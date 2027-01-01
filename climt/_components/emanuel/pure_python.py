@@ -415,7 +415,10 @@ class EmanuelConvectionPython(object):
         CAPE = CAPEM + BYP
         DEFRAC = max(CAPEM - CAPE, 0.001)
         FRAC = min(max(-CAPE / DEFRAC, 0.0), 1.0)
-        OUTCAPE = CAPE
+        # CAPE above is the scheme's own sum (K), which sets the cloud top. The
+        # diagnostic is the parcel's positive area from cloud base up, in J/kg.
+        for i in range(ICB, NL):
+            OUTCAPE += self.RD * max(TVP[i] - TV[i], 0.0) * (PH[i] - PH[i + 1]) / P[i]
 
         for i in range(ICB, INB + 1):
             HP[i] = H[NK] + (LV[i] + (self.CPD - self.CPV) * T[i]) * EP[i] * CLW[i]

@@ -8,14 +8,13 @@
 Reads ``data/cloud/scatter_{drop,ice}_{sw,lw}_type{5,8}``, divides the volume
 coefficients by the condensate mass (volume fraction times density) and
 averages them over the bands of the given CORK k tables (by default the
-shipped ``earth_low_res_sw`` and ``earth_lw``). Writes
+shipped ``earth_sw`` and ``earth_lw``). Writes
 ``<out>/<name>.{nc,npz}``; the defaults rebuild
 ``climt/_data/cork/cloud_optics/earth_default_cloud_optics.{nc,npz}``. A cloud optics
 file is only usable with radiation whose k table has the same band edges.
 
-Shortwave weight: a CORK stellar spectrum, by default ``stellar_spectra/sun.npz``.
-The table for ``earth_lw`` with ``earth_sw`` was built with ``--shortwave-table earth_sw
---solar-spectrum sun_lean --name earth_sw_cloud_optics``.
+Shortwave weight: a CORK stellar spectrum, by default ``stellar_spectra/sun_lean.npz``,
+the one ``earth_sw`` was built with.
 Longwave weight: the Planck function at ``PLANCK_TEMPERATURE``.
 
 Two averages of the single-scattering albedo are built:
@@ -99,7 +98,7 @@ def read_scattering_file(path):
 
 
 def spectral_weight(wavenumber, region, temperature=PLANCK_TEMPERATURE,
-                    spectrum="sun"):
+                    spectrum="sun_lean"):
     """Weight (per unit wavenumber, cm^-1) used to average over a band."""
     if region == "shortwave":
         sun = load_stellar_spectrum(spectrum)
@@ -112,7 +111,7 @@ def spectral_weight(wavenumber, region, temperature=PLANCK_TEMPERATURE,
 
 
 def band_average(block, density, limits, region,
-                 temperature=PLANCK_TEMPERATURE, spectrum="sun"):
+                 temperature=PLANCK_TEMPERATURE, spectrum="sun_lean"):
     """Average one block over bands.
 
     Args:
@@ -151,7 +150,7 @@ def band_average(block, density, limits, region,
 
 
 def size_table(blocks, phase, limits, region, temperature=PLANCK_TEMPERATURE,
-               spectrum="sun"):
+               spectrum="sun_lean"):
     """Band-averaged properties against particle size.
 
     Droplets: the mean over the size distributions of each effective radius.
@@ -182,7 +181,7 @@ def size_table(blocks, phase, limits, region, temperature=PLANCK_TEMPERATURE,
                    for key in means[0]}
 
 
-def earth_band_limits(shortwave_table="earth_low_res_sw",
+def earth_band_limits(shortwave_table="earth_sw",
                       longwave_table="earth_lw"):
     return {
         "shortwave": load_k_table(
@@ -199,8 +198,8 @@ def read_all(socrates_dir):
 
 
 def build_table(socrates_dir, temperature=PLANCK_TEMPERATURE,
-                shortwave_table="earth_low_res_sw",
-                longwave_table="earth_lw", spectrum="sun", average="thick"):
+                shortwave_table="earth_sw",
+                longwave_table="earth_lw", spectrum="sun_lean", average="thick"):
     """Return (variables, attributes); variables maps name to (dims, array)."""
     used, other = {"thin": ("ssa", "ssa_thick"),
                    "thick": ("ssa_thick", "ssa")}[average]
@@ -264,11 +263,11 @@ if __name__ == "__main__":
     parser.add_argument("socrates_dir")
     parser.add_argument("--longwave-table", default="earth_lw",
                         help="k table (name or path) whose LW bands to use")
-    parser.add_argument("--shortwave-table", default="earth_low_res_sw",
+    parser.add_argument("--shortwave-table", default="earth_sw",
                         help="k table (name or path) whose SW bands to use")
-    parser.add_argument("--solar-spectrum", default="sun",
+    parser.add_argument("--solar-spectrum", default="sun_lean",
                         help="stellar spectrum weighting the SW bands; use the "
-                             "SW table's own (sun_lean for earth_sw)")
+                             "SW table's own")
     parser.add_argument("--shortwave-average", choices=("thin", "thick"),
                         default="thick", help="average of the shortwave "
                         "single-scattering albedo the component reads")

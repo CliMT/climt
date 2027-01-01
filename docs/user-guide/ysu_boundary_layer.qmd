@@ -1,0 +1,236 @@
+---
+title: "YSU nonlocal boundary layer"
+---
+
+## Introduction
+
+`YSUBoundaryLayer` is a [`Stepper`](component_types.qmd) that mixes heat, moisture,
+momentum and registered tracers between the surface and the air above. It implements the
+scheme of @hong2006new, known as YSU after Yonsei University. It is meant for surfaces that heat the
+air: a warm ocean, land by day, or the day side of a tidally locked planet. Everywhere else it
+mixes as [`StableBoundaryLayer`](stable_boundary_layer.qmd) does.
+
+There are two components, with the same inputs, outputs and `surface_fluxes` modes, so one
+can replace the other:
+
+- `YSUBoundaryLayer`: climt's port. One source runs on NumPy and JAX, and its budgets close.
+  It needs [climt-fv](https://github.com/CliMT/climt-fv) 0.3.0 or later, whose
+  `column_diffusion` does the mixing.
+- `YSUBoundaryLayerFortran`: the original code from ccpp-physics, and the reference for the
+  port. It comes with `climt-fortran` 2.1.0.
+
+```bash
+pip install git+https://github.com/CliMT/climt-fv@v0.3.0
+```
+
+```python
+from datetime import timedelta
+import climt
+
+boundary_layer = climt.YSUBoundaryLayer()                 # bulk surface fluxes
+state = climt.get_default_state([boundary_layer], grid_state=climt.get_grid(nx=1, ny=1, nz=50))
+state["surface_temperature"].values[:] = state["air_temperature"].values[0] + 2.0
+
+diagnostics, new_state = boundary_layer(state, timedelta(minutes=10))
+diagnostics["boundary_layer_height"]                      # m
+```
+
+## Why it exists
+
+Over a heated surface, warm air rises in eddies as deep as the boundary layer itself. Such an
+eddy does two things that mixing down the local gradient cannot do:
+
+1. It carries heat through the middle of the layer, where the potential temperature hardly
+   changes with height or even increases slightly.
+2. It overshoots the top of the layer and pulls warm, dry air down into it (entrainment).
+
+`StableBoundaryLayer` mixes only down the local gradient, so to carry heat upwards it needs a
+potential temperature that falls with height. YSU adds the two effects to the flux.
+
+## The scheme
+
+The upward flux of heat, vapour or momentum $c$, divided by density, is
+
+$$
+\overline{w'c'} = -K\left(\frac{\partial c}{\partial z} - \gamma_c\right)
+ - w_e\,\Delta c\,\left(\frac{z}{h}\right)^3 .
+$$
+
+The first part is mixing down the gradient with a diffusivity $K$. The *counter-gradient* term
+$\gamma_c$ lets heat go up where the potential temperature is uniform. The last part is
+entrainment: air from above the top of the layer, at height $h$, comes in at the rate $w_e$
+(m s⁻¹) and brings the jump $\Delta c$ of $c$ across the top with it. **Without $\gamma_c$ and
+$w_e$ this is a local scheme** with another $K$, and the keywords `counter_gradient=False` and
+`entrainment=False` give exactly that. (Heights in the scheme's profiles are measured from the
+lowest model level.)
+
+**Depth.** $h$ is the height where air from the lowest level, made warmer and moister by what a
+thermal carries, is no longer lighter than its surroundings. Buoyancy includes water vapour,
+so evaporation alone can drive the layer.
+
+**Diffusivity.** Inside the layer
+
+$$
+K = \kappa\,w_s\,z\left(1 - \frac{z}{h}\right)^2, \qquad
+w_s^3 = u_*^3 + 8\,\kappa\,w_*^3\,\frac{z}{h}, \qquad
+w_*^3 = \frac{g}{\theta}\,(\overline{w'\theta_v'})_0\,h .
+$$
+
+$K$ depends on the depth of the layer, the friction velocity $u_*$ and the buoyancy flux at the surface
+$(\overline{w'\theta_v'})_0$, not on the local gradient. Heat and vapour have this $K$ divided by a
+Prandtl number.
+
+**Counter-gradient.** For heat, $\gamma = 6.8\,(\overline{w'\theta'})_0/(w_s h)$, with $w_s$ at the
+middle of the layer. Momentum has a similar term. Vapour has none, as in the original code.
+
+**Entrainment.** The rate follows from the energy the eddies bring to the top, and falls with the
+strength of the inversion there:
+
+$$
+w_e = 0.15\,\frac{\theta_v}{g\,h\,\Delta\theta_v}\left(w_*^3 + 5\,u_*^3\right).
+$$
+
+**Where the surface does not heat the air** there is no nonlocal term, and $K$ is that of
+[Louis with the long stable tail](stable_boundary_layer.qmd#the-stable-function). A cold night side therefore stays
+connected to the air above it, as with `StableBoundaryLayer`. With `friction_heating=False`
+the two components give the same result there.
+
+## A heated column {#test}
+
+`scripts/experiments/ysu_heated_column.py` puts 200 W m⁻² of sensible and 100 W m⁻² of latent
+heat into a stable column, whose potential temperature rises by 4 K per km, for 6 hours. It has
+60 levels, 5-minute steps, a wind of 5 m s⁻¹, and no radiation or condensation.
+
+![*The column after 6 hours. Left: with Louis's scheme the potential temperature has to fall
+with height to carry the heat up; with YSU it is uniform. Middle: YSU's layer is deeper and
+drier. Right: entrainment brings heat down at the top of the layer. `StableBoundaryLayer` does
+not report this flux.*](ysu_heated_column.png)
+
+| scheme | potential temperature at 1000, 900, 850 hPa (K) | humidity at 1000, 900, 850 hPa (g kg⁻¹) | lowest heat flux (W m⁻²) |
+|---|---|---|---|
+| `StableBoundaryLayer` | 295.8, 295.4, 296.3 | 5.0, 4.7, 2.8 | – |
+| YSU without the two nonlocal terms | 295.8, 295.5, 295.5 | 4.7, 4.6, 4.3 | −18 |
+| `YSUBoundaryLayer` | 295.7, 295.7, 295.8 | 4.6, 4.5, 4.2 | −45 |
+| `YSUBoundaryLayerFortran` | 295.7, 295.7, 295.8 | 4.6, 4.5, 4.2 | −45 |
+
+All four columns gain the same water, 100 W m⁻². What differs is where it goes. Most of the
+extra depth comes from YSU's $K$, as the second row shows. The nonlocal terms remove the
+gradient of potential temperature and more than double the heat brought down from above.
+
+This column has no radiation, convection or circulation, so it does not say how much the choice
+of scheme matters for a climate. In TRAPPIST-1e ocean columns with all of these but the circulation
+(sea held at 290 or 300 K, twice the mean sunlight), YSU made the air at 925 hPa 17 and 10% moister than Louis. Evaporation did not change over
+the colder sea and rose by 5% over the warmer one.
+
+## Which of the two
+
+| | `YSUBoundaryLayerFortran` | `YSUBoundaryLayer` |
+|---|---|---|
+| Heat mixed | potential temperature: 1.7% of a 200 W m⁻² surface flux goes missing in a layer 1.5 km deep | dry static energy: closes to round-off |
+| Friction heat | not returned | returned (`friction_heating=False` switches it off) |
+| Stable mixing | YSU's own, $1/(1 + 5\,Ri)^2$: **a night side can decouple** | Louis, long tail |
+| Cloud | YSU's cloud-top term, off by default, water only | climt's own closure, off by default |
+| Surface fluxes in `'bulk'` mode | from the start of the step | implicit |
+| `report_air_response` | refused | available |
+| JAX | no | yes |
+
+Use `YSUBoundaryLayer` unless you want the published code itself. The Fortran's heat error grows
+with `cloud_top_mixing=True` where the surface pressure is far from 10⁵ Pa: in a 2 km layer it
+misses 16% at 600 hPa and gives 89% too much at 10 bar.
+
+## Budgets and fluxes
+
+`YSUBoundaryLayer` conserves the column's $c_p T + g z + L q + u^2/2$, its vapour and its
+momentum to round-off at any timestep, apart from what crosses the surface. (Heights are held
+over the step, and the vapour's own mass and heat capacity are left out.) The kinetic energy
+that mixing and drag remove returns as heat. Without it the column would lose 0.2 to 0.4 W m⁻²
+at a wind of 5 m s⁻¹ and 7 to 9 W m⁻² at 20 m s⁻¹.
+
+Both components report the fluxes between layers, on interface levels:
+
+- `upward_sensible_heat_flux_in_air_due_to_boundary_layer_mixing` (W m⁻²)
+- `upward_water_vapor_flux_in_air_due_to_boundary_layer_mixing` (kg m⁻² s⁻¹)
+- `downward_eastward_momentum_flux_in_air_due_to_boundary_layer_mixing` and its northward twin (N m⁻²)
+
+In the port these are the fluxes that changed the state: each layer's change is the difference
+of two of them. The heat is an exception, since friction heat arises inside a layer. In the
+Fortran they are summed from its tendencies.
+
+`boundary_layer_height` is the depth of a mixed layer only where the surface heats the air.
+Elsewhere it is the height at which the air becomes stable enough.
+
+## Keywords
+
+| `YSUBoundaryLayer` | default | meaning |
+|---|---|---|
+| `surface_fluxes` | `'bulk'` | `'bulk'`: the bulk formula. `'external'`: the fluxes in the state, from a surface component. `None`: no exchange with the ground |
+| `diagnostics` | `None` | the drag law; `None` means `[LouisDrag(gustiness=gustiness)]`, `[]` reads the coefficients from the state ([Drag laws](component_manual.qmd#drag-laws)) |
+| `counter_gradient` | `True` | the counter-gradient fluxes of heat and momentum |
+| `entrainment` | `True` | the fluxes at the top of the layer, and the entrainment zone above it |
+| `friction_heating` | `True` | return the kinetic energy lost as heat |
+| `cloud_buoyancy` | `False` | the buoyancy of cloud and of radiative heating, [below](#cloud) |
+| `gustiness` | 1 m s⁻¹ | added in quadrature to the lowest level's wind; pass it to a drag law of your own as well |
+| `report_air_response` | `False` | with `'external'`: report what an [implicit surface](surface_coupling.qmd) needs |
+
+`YSUBoundaryLayerFortran` takes `surface_fluxes`, `diagnostics`, `gustiness` and
+`cloud_top_mixing=False`.
+
+To compare YSU with Louis and change nothing else, step by step:
+
+```python
+climt.StableBoundaryLayer()
+climt.YSUBoundaryLayer(friction_heating=False, counter_gradient=False, entrainment=False)  # another K
+climt.YSUBoundaryLayer(friction_heating=False)                                             # and nonlocal
+```
+
+`examples/aquaplanet/run.py` has these as `--boundary-layer louis`, `ysu-local` and `ysu`.
+
+## Cloud inside the layer {#cloud}
+
+`cloud_buoyancy=True` is for an ocean planet with cloud in its boundary layer. Condensation
+makes a flux of moisture about five times more buoyant, and radiation that cools the top of a
+cloud drives eddies downwards. Both deepen the mixing and speed up entrainment. The component then also reads
+`cloud_area_fraction_in_atmosphere_layer`, `air_temperature_tendency_from_longwave` and
+`air_temperature_tendency_from_shortwave`, so it needs a cloud scheme and a radiation scheme that sees the
+cloud. With no cloud and no radiative heating the result is the published scheme's, bit for bit.
+
+::: {.callout-warning}
+## Untuned, and without a limit in deep cloud
+This closure is climt's own and has not been published or tuned. In a conditionally unstable
+troposphere the layer can grow into deep cloud, where a convection scheme already carries the
+vapour: in a tropical column its depth goes from 0.8 km without cloud to 3.8 km at half cover
+and 8 km at 0.6. Whether to limit it is [an open question](https://github.com/CliMT/climt/issues/261).
+:::
+
+## Limits
+
+- **Long steps.** Entrainment is explicit in time. On climt's 50 levels nothing overshoots up to
+  600 s. In rare columns the wind overshoots by 0.2 m s⁻¹ at 900 s and by 2 m s⁻¹ at 1800 s, for one
+  step.
+- **Humidity.** In the port, entrainment never takes more vapour from a layer than it holds. The Fortran has no such
+  limit. In either, a downward vapour flux prescribed at the ground (dew, in `'external'` mode) can still empty
+  the lowest layer in a long step.
+- **Exactly uniform layers.** Both versions first look for the height where the air is warmer than the
+  lowest layer at all. If the potential temperature is exactly uniform, as in many idealised starting states,
+  round-off decides that height, and with it how strongly the first step mixes. Under 200 W m⁻² a dry layer of
+  1000 m, with no jump at its top, warms at the ground by anything from 0.5 to 1.4 K in the first 10 minutes.
+  After an hour the results agree to 0.03 K there, and to 0.17 K at the inversion. A gradient of −10⁻⁶ K m⁻¹
+  in the starting state makes the first step the same on every machine. The setup is that of
+  `test_a_uniform_layer_makes_the_first_step_arbitrary` in `tests/test_ysu_fortran.py`.
+- **Tracers** must be amounts per mass of air. They are mixed with vapour's $K$ and have no flux
+  at the ground and no entrainment flux.
+
+## JAX
+
+`YSUBoundaryLayer` runs on JAX arrays (64-bit) with every option, under `jax.jit` and `jax.grad`,
+and in the [compiled models](compiled_models_jax.qmd). The scheme's tuning numbers and Louis's
+constants are differentiable parameters. `with_jax_parameters` changes them, with NumPy too:
+
+```python
+boundary_layer = climt.YSUBoundaryLayer().with_jax_parameters({"entrainment_ratio": 0.2})
+```
+
+A gradient belongs to the branch the column is in. It does not see the depth pass from one model
+layer to the next, or a column begin to convect.
+
+## References

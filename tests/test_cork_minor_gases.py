@@ -203,6 +203,17 @@ minor_gases = {minor}
     with pytest.raises(ValueError, match=r"no \[lines.O3\]"):
         load(write("{O3 = [[500.0, 980.0]]}", ""))
 
+    dry = base.replace("h2o_vmr_grid = [1e-6, 1e-2]\nco2_vmr_grid = [1e-4, 1e-3]\n", "").replace(
+        "[lines.H2O]\ncutoff_cm1 = 25.0\n[lines.CO2]\ncutoff_cm1 = 100.0\n", "")
+    p = tmp_path / "dry.toml"
+    p.write_text(dry.format(minor="{O3 = [[500.0, 980.0]]}", extra_lines=o3))
+    r = load(str(p))
+    assert r.minor_gases == {"O3": [1]} and r.lines == {} and r.h2o_vmr_grid is None
+    p.write_text(dry.replace('"air"', '"none"').format(minor="{O3 = [[500.0, 980.0]]}",
+                                                       extra_lines=o3))
+    with pytest.raises(ValueError, match="no air: give background_gas or composition"):
+        load(str(p))
+
 
 def test_append_minor_gases_round_trip(tmp_path):
     pytest.importorskip("scipy")

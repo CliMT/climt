@@ -3,6 +3,8 @@
 import numpy as np
 from sympl import DiagnosticComponent
 
+from climt._core.jax_support import array_namespace, numpy_unless_declared
+
 
 class BareSoilAlbedo(DiagnosticComponent):
     """Diagnose bare-soil direct/diffuse shortwave and near-infrared albedos.
@@ -16,7 +18,15 @@ class BareSoilAlbedo(DiagnosticComponent):
 
     and assigns both direct and diffuse shortwave albedos to ``visible`` and
     both direct and diffuse near-infrared albedos to ``near_infrared``.
+
+    Runs on JAX when any state value is a ``jax.Array`` (64-bit required).
     """
+
+    has_jax_kernel = True
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        numpy_unless_declared(cls)
 
     input_properties = {
         "albedo_of_wet_soil": {"dims": ["*"], "units": "dimensionless"},
@@ -47,13 +57,13 @@ class BareSoilAlbedo(DiagnosticComponent):
     }
 
     def array_call(self, state):
-        wet_albedo = np.asarray(state["albedo_of_wet_soil"], dtype=np.float64)
-        porosity = np.asarray(state["soil_porosity"], dtype=np.float64)
-        top_liquid = np.asarray(
-            state["soil_liquid_water_content"][-1], dtype=np.float64
-        )
-        wetness = top_liquid / porosity
-        visible = wet_albedo + 0.06 * (1.0 - wetness)
+        xp = array_namespace(*state.values())
+
+        def field(name, at=...):
+            return xp.asarray(state[name][at], dtype=np.float64)
+
+        wetness = field("soil_liquid_water_content", -1) / field("soil_porosity")
+        visible = field("albedo_of_wet_soil") + 0.06 * (1.0 - wetness)
         near_infrared = 2.0 * visible
         return {
             "surface_albedo_for_direct_shortwave": visible,

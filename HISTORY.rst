@@ -9,12 +9,334 @@ Unreleased
   as well as the shortwave ones, to the same values. Radiation with a near-infrared band
   (RRTMG, SOCRATES) saw ice and snow with the default near-infrared albedo, 0.06. Runs that
   couple these components to such a scheme change. (Found by Edmund Derby.)
-* **Added** — ``earth_sw``, an Earth shortwave table with H2O, CO2, O3, O2 and CH4 at their
-  runtime amounts, 7 bands x 6 g-points from 2000 to 57000 cm^-1:
-  ``CorkShortwaveRadiation(optics="correlated_k", table="earth_sw")`` with
-  ``CorkCloudOptics(table="earth_sw_cloud_optics")``. Against line-by-line, for three columns
-  and three sun angles, clear-sky fluxes and absorption are within 1.6 W m^-2; overcast
-  (60 g m^-2 of liquid, 20 of ice), within 4.6. It is not a default.
+* **Fixed** — The builder of CORK tables no longer makes the absorption between lines too high (climt issue 299).
+  It computed the wings of lines every 20 points, 2 cm^-1 at the recipes' spacing of 0.1 cm^-1, and interpolated; now
+  at most 0.2 cm^-1 apart. In two clear Earth columns the old distance lowered the outgoing longwave by 0.5 and
+  0.9 W m^-2. Files built for SOCRATES do not change.
+* **Changed** — The CORK tables of Earth, Mars, Titan and TRAPPIST-1e are rebuilt with this, so **every result with
+  them moves**. In clear Earth columns the outgoing longwave rises by 0.5 to 0.8 W m^-2 and the sunlight at the ground
+  by up to 0.4. Against line-by-line on two columns the outgoing longwave of ``earth_lw`` errs by at most 0.5 W m^-2
+  (it was 1.1). The 8 g-point tables of TRAPPIST-1e have larger errors of their own, which the old fault partly hid: 3.7
+  (Hab1, it was 3.1) and 4.8 W m^-2 (Hab2, 4.6). Mars and Titan change by less than 0.1. The new
+  ``earth_high_res_lw`` is downloaded on first use, from the release ``cork-tables-v2``. It too has a bias that the
+  old fault partly hid: its outgoing longwave now errs by at most 1.0 W m^-2 (it was 0.5).
+* **Fixed** — ``build_column_model`` with Adams-Bashforth gives the surface the water that the air loses
+  (climt issue 313). The precipitation that tendency components report (``convective_precipitation_rate``,
+  ``stratiform_precipitation_rate``, ``precipitation_amount``, ``snowfall_amount``) now has the weights of their
+  tendencies. Before, the ground got the rain of the last call, up to 0.12 mm in a step of 10 minutes more or less
+  than left the air at order 3, and 0.35 mm at order 4. The rain in the state is now the extrapolated one, and can be
+  negative for a step or two where rain stops. Columns with Euler steps and ``build_gcm`` do not change. Checkpoints of
+  Adams-Bashforth columns with such rain from before cannot be continued.
+* **Fixed** — ``LandMask`` marks the Antarctic ice shelves as ``land_ice`` (climt issue 283). They were ``sea``: with
+  prescribed sea surface temperature and no sea ice, open water that gave the air about 200 W m^-2 in the
+  polar night. 175 cells of the bundled 2-degree mask change from ``sea`` to ``land_ice``, 0.36 % of the globe, all
+  south of 64 S, with their height and ice thickness (shelves: the thickness that floats at that height).
+  This changes the lower boundary of every run that uses ``LandMask``, relative to climt 1.0.0 and to the atmosphere
+  tagged ``amip-freeze``. Other cells of the two files are the same bit for bit.
+* **Added** — ``CloudSC``, a port of ECMWF's cloud scheme CLOUDSC: a ``Stepper`` that carries cloud liquid, cloud
+  ice, rain, snow and a cloud cover, for water on Earth, with NumPy and JAX. With ECMWF's constants it gives the
+  numbers of ECMWF's code to round-off. Water closes; heat, with the heat of fusion of ice and snow, changes by that
+  of the snow that lands. It is not a default anywhere. Snow in the air is the new quantity
+  ``mass_fraction_of_snow_in_air``. Register the cover as a tracer beside the four species; ``CloudSC`` warns if
+  cloud is registered without it. The scheme is under the Apache Licence 2.0, which comes with climt.
+* **Changed** — ``SecondBEST``'s soil has a water budget: rain wets it and evaporation dries it. Before, its water
+  changed by freezing and melting only, so no dry spell could dry the soil. ``SecondBEST()`` now reads
+  ``convective_precipitation_rate`` and ``stratiform_precipitation_rate`` and reports ``runoff_rate`` and the new
+  quantity ``subsurface_runoff_rate``, what leaves the bottom (``drains=False`` closes it). Liquid diffuses
+  and drains between the layers. Water, liquid and ice, closes to round-off in every column and step, and the
+  soil loses exactly the evaporation that the air receives. A bone-dry soil no longer evaporates.
+  ``SecondBEST(soil_water="fixed")`` keeps the soil's water constant apart from freezing and melting, as before.
+* **Fixed** — ``SecondBEST``'s limit on evaporation lacked the square root of BEST Eq. 8.9, with both values of
+  ``soil_water``. Dry soil gave the air too little water, 20 times too little in clay with steps of 10 minutes and 50
+  times with an hour, and with an hour full clay and wet sand gave none at all. Clay at 0.3 m³ m⁻³ now
+  evaporates 4.8 mm/day at first under 120 W m⁻² (it was 1.3), and 18 mm in 30 days without rain (10).
+* **Fixed** — Dew forms on ``SecondBEST``'s soil at the potential rate (beta = 1, BEST Eq. 8.5), with both values of
+  ``soil_water``. Before, none formed on unfrozen soil (climt issue 307). It wets the soil or, where the pores are
+  full, runs off. In 30 days of humid air (18 g/kg) 7.3 mm form on clay, and the surface stays 1.0 K warmer
+  at night. Columns and steps without dew do not change.
+* **Fixed** — ``SecondBEST`` with another condensible than water. It turned mass into depth with the density of
+  water, and its latent heat was not the one of the boundary layers, so that with the Titan profile the soil lost
+  less than half of the methane that the air gained. Results with water do not change.
+* **Added** — ``SecondBEST``, ``SoilProperties`` and ``BareSoilAlbedo`` run on JAX, and ``SecondBEST`` can be the land
+  of ``build_column_model(backend="jax")`` and ``build_gcm``.
+* **Added** — ``examples/amip/run.py --land second-best`` runs the JAX AMIP with ``SecondBEST`` on land
+  (``--soil-levels``, default 20 over 2 m). The default is still the bucket. Its output has the soil's water, ice and
+  temperature, evaporation and both runoff rates, as daily means over land and monthly maps, and the water in
+  the soil at the end of each day and month, so that the water budget can be closed from the files.
+* **Added** — ``build_gcm(stochastic=climt.SPPT(...))`` multiplies the summed physics tendencies of
+  temperature, wind and humidity by a random pattern (SPPT). A restart repeats the run bit for bit, and
+  ``JaxGCM.reseed`` gives a carry another random key. Without it results do not change. SPPT does not
+  conserve water or energy: what it adds to each column is in two new quantities,
+  ``tendency_of_atmosphere_mass_content_of_water_vapor_due_to_stochastic_perturbation`` and
+  ``tendency_of_atmosphere_enthalpy_content_due_to_stochastic_perturbation``.
+* **Added** — ``build_gcm(stochastic=climt.VorticityNoise(...))`` adds a random wind tendency without
+  divergence, the same at all levels times a taper: backscatter with a constant amplitude, for where the
+  physics tendencies are too small for SPPT to matter. ``stochastic=(SPPT(...), VorticityNoise(...))`` does
+  both. The kinetic energy it adds to each column is the new quantity
+  ``tendency_of_atmosphere_kinetic_energy_content_due_to_stochastic_perturbation``. A checkpoint now says
+  which noise its run had, and a model with another kind or other settings refuses it.
+* **Added** — ``examples/aquaplanet/run.py`` takes ``--vorticity-noise RATE`` and ``--noise-seed N``, and
+  ``examples/aquaplanet/clone_spread.py`` measures how fast clones of one checkpoint part with SPPT, with
+  the random wind, or after one perturbation of surface pressure.
+* **Added** — the JAX GCM of ``examples/aquaplanet`` reports temperature and humidity at 2 m, and takes
+  ``--sppt STD`` and ``--sppt-seed N``. Its checkpoints from before cannot be continued: they lack the new
+  fields.
+* **Added** — ``ensemble_run_function(n_steps, plan)`` of ``JaxGCM`` and ``JaxColumnModel`` steps many
+  members in one call, with radiation still computed on its own steps only.
+* **Added** — ``climt.io.BoxMean(lat=(south, north), lon=(west, east))``, the area-weighted mean over a box
+  in an output plan. A cell counts for the area it shares with the box; ``west > east`` crosses the date line
+  or Greenwich.
+* **Added** — ``BulkMicrophysics``, a ``Stepper`` that carries cloud water and rain in a column and lets
+  the rain fall and evaporate, for the condensible of the loaded planet. Heat (c_pd T + L_v q) and water
+  close to round-off, with NumPy and JAX. A layer is all cloud or none, and there is no ice. It is not a
+  default anywhere. Rain is the new quantity ``mass_fraction_of_liquid_precipitation_in_air``. The fall is
+  climt-fv's ``settle_column``.
+* **Fixed** — ``SurfaceLayerDiagnostics`` uses an unstable profile in unstable air (Geleyn, 1988), and
+  ``air_temperature_at_2m``, ``specific_humidity_at_2m`` and the 10 m wind change there. The stable profile
+  it used everywhere could overshoot the lowest level's value and was cut off at it. With ground 15 K warmer
+  than air at 300 K, in a wind of 3 m s^-1, the profile alone makes 2 m warmer by 0.6 K for a roughness length
+  of 1 cm and by 2.1 K for 10 cm, and the 10 m wind is 2.9 and 2.8 m s^-1 instead of 3. Over sea the 2 m
+  temperature changes by about 0.02 K or less in winds from 5 m s^-1, and by up to 0.2 K in weak wind.
+  Columns are judged by their drag: those whose drag is at or below neutral keep their values.
+  ``C_Dh = 0`` or ``C_Dm = 0`` no longer gives NaN, and the JAX gradients of this component and of
+  ``SurfaceLayerDrag`` are finite at neutral.
+* **Fixed** — ``SurfaceLayerDrag`` limits the Richardson number in stable air as BEST does (Eq. 6.6):
+  0.25 over sea and 25 over land. Beyond that the momentum drag over sea grew again, to 9 times its neutral
+  value at a Richardson number of 1 and 49 times at 2; both coefficients now stay close to zero. Over sea
+  this is not rare: with a lowest level at 60 m the limit is reached where the air is warmer than the sea by
+  about 0.12 K times the square of the wind in m s^-1, 1.1 K at 3 m s^-1 and 2.9 K at 5 m s^-1. Air 2 K warmer than
+  the sea at 3 m s^-1 now has 0.5 instead of 2.2 m s^-1 at 10 m. Over land it changes ``SecondBEST``, rarely. Drag at smaller Richardson numbers is the same bit for bit.
+* **Fixed** — ``air_temperature_at_2m`` of ``SurfaceLayerDiagnostics`` follows the dry adiabat in a
+  well-mixed layer. The profile is now that of dry static energy, T + g z / c_p, and not of temperature, which
+  left out up to g (z1 - 2 m) / c_p: 0.57 K for a lowest level at 60 m. 2 m is warmer by most of that in unstable
+  air and hardly changes in very stable air. The hot ground above now gives 301.2 K and 302.6 K in all, instead
+  of 300 K; sea 2 K warmer than air at 298 K, in 6 m s^-1, gives 298.86 K instead of 298.38 K. g and c_p are
+  those of the loaded planet. Humidity and wind do not change.
+* **Changed** — climt-fv moves the heat of ``CodronOcean``: the component returns the mass fluxes of
+  its currents and its diffusivity, and climt-fv's ``layered_transport`` and ``horizontal_diffusion``
+  do the rest. Results are the same to round-off, with NumPy and JAX, which now run the same source.
+  ``climt._components.codron_ocean.kernels_jax`` is gone: ``kernels.ocean_step`` takes JAX arrays.
+  climt requires climt-fv 0.5. Two inputs are now refused. With NumPy arrays, a wind stress that is
+  not finite on a sea cell raises ``ValueError`` ("flux_x and flux_y must be finite"), where NaN used to
+  spread over the ocean. With diffusion on, sea in a row on a pole raises the error about
+  ``substep_seconds``, where that row used to be left out of the bound. Grids of ``climt.get_grid`` have
+  no such rows.
+* **Fixed** — ``SeaIce``, ``LandIce`` and ``LandIceSurface`` conduct heat over the distance between
+  their levels. ``n`` levels lie ``H / (n - 1)`` apart, and the solver took ``H / n``, so the ice
+  conducted ``n / (n - 1)`` times too much: 49.3 W m^-2 instead of 44.4 through 1 m of ice with 20 K
+  across it and the default 10 levels. Under 170 W m^-2 of longwave, the skin of 1 m of land ice on a
+  base at 271.35 K is now at 249.29 K, the exact value, instead of 250.20 K. ``LandIceSurface`` has
+  2000 levels by default and hardly changes (0.05 %).
+* **Changed** — ``SeaIce``, ``LandIce`` and ``LandIceSurface`` step their heat with climt-fv's
+  ``column_diffusion``, and results change. The skin now has the heat capacity of half a layer, so at constant
+  thickness the heat of the column changes by exactly what crosses its ends; before, it did not. With 10 levels
+  the skin of 1 m of ice after a day of 20 W m^-2 is within 0.1 K of the converged value instead of 1.5 K, and
+  the skin of thick layers no longer oscillates in calm air. A skin that reaches the melting point within a step
+  melts; it once overshot, by 3 K on 1 m of ice and by 57 K on snow. ``upward_heat_flux_at_ground_level_in_soil``
+  includes the heat that brings the base of the ice to ``soil_surface_temperature``. Of 3 m of sea ice at 80 N,
+  1.12 m are left after a year instead of 0.95 m with 10 levels; the number of levels matters more (0.68 m with
+  40). Over Greenland the summer skin's daily range is 6.5 K instead of 6.9 K.
+  Fewer than three levels raise ``ValueError``.
+* **Removed** — ``climt._core.snow_ice_column`` (``solve_column``, ``Dirichlet``, ``Flux``) and its JAX twin.
+  ``climt._core.ice_column.ice_step`` takes their place. ``climt._core.tridiagonal_jax`` is gone too:
+  nothing in climt used it any more.
+* **Fixed** — ``SecondBEST``'s soil no longer drops to freezing when it loses heat. Whenever the net
+  surface flux was zero or negative, as on most nights, every layer warmer than freezing was set to
+  273.15 K: soil at 290 K losing 20 W m^-2 was at 273.15 K in all layers after one 10-minute step. It
+  now cools by the heat it loses (its top layer of 10 cm by 0.06 K). Runs with ``SecondBEST`` over
+  land warmer than freezing change; those with ``BucketHydrology`` do not.
+* **Fixed** — a ``SecondBEST`` soil of one layer keeps its heat. Its solve let heat out to a layer that
+  is not there: 10 cm at 290 K without any flux were at 266 K after 30 minutes. Soils of two layers or
+  more are not affected.
+* **Changed** — ``SecondBEST`` steps all its columns at once, with climt-fv's ``column_diffusion``. The
+  results are the same to round-off. 9000 columns take a third of the time, one column as long as before.
+* **Removed** — the keyword ``diffuse`` of ``SimpleBoundaryLayer`` and ``StableBoundaryLayer``. Heat is
+  mixed as dry static energy, their default since September 2026. ``diffuse='temperature'`` reproduced
+  older results of ``SimpleBoundaryLayer``; it pulled a mixed layer towards one temperature, which is
+  stable, instead of the dry adiabat.
+* **Added** — ``SimpleBoundaryLayer(friction_heating=True)`` and ``StableBoundaryLayer(friction_heating=True)``
+  warm the air by the kinetic energy that the mixing and the drag take from the wind, as
+  ``YSUBoundaryLayer`` does. The default is ``False``: nothing changes.
+* **Changed** — ``SimpleBoundaryLayer`` and ``FriersonDrag`` take the heights of the column from climt-fv,
+  as the other boundary layers do, and the virtual temperature has ``Rv / Rd - 1`` of the active
+  condensible instead of water's 0.608. On Earth a day's temperatures move by at most 0.002 K. In a
+  methane atmosphere 0.608 was wrong: a day's temperatures move by up to 0.4 K and the latent heat flux
+  by up to 7 W m^-2. ``FriersonDrag`` reads ``air_pressure`` too.
+* **Changed** — climt requires `climt-fv <https://github.com/CliMT/climt-fv>`_ 0.4, which holds the
+  numerics of its components. It is pure Python, needs NumPy only and adds 3 ms to ``import climt``.
+  ``ThicknessDistributionSeaIce`` and ``YSUBoundaryLayer`` needed it before, as an optional package.
+* **Changed** — ``load_atmospheric_properties`` refuses a profile that leaves out a constant every
+  planet has, naming all that are missing and changing nothing: gravity, radius, rotation rate (or
+  ``synchronous_rotation = true``), the dry air's molar mass, gas constant and heat capacity,
+  ``reference_air_pressure`` and ``reference_air_temperature``. Before, it kept those of the planet
+  loaded before it. **A custom profile that states only a few constants must be completed**; to
+  change one or two of Earth's, use ``sympl.set_constant``.
+* **Changed** — the constants of a condensible other than water must come from the profile that names
+  it: values left in the registry by another planet, or set by hand before loading, no longer count.
+  A profile without the measured ones (heat capacities, latent heats, density, freezing temperature,
+  surface tension) is refused, naming them. Before, it took Titan's or failed later.
+* **Fixed** — ``reset_atmospheric_properties`` brings back the name and path of the profile before,
+  which error messages quote.
+* **Changed** — the profiles ``trappist1e``, ``trappist1e_hab2`` and ``hot_jupiter`` state their own
+  ``reference_air_pressure`` (100000 Pa) and ``reference_air_temperature`` (288.15 K, 288.15 K and
+  1450 K). Loaded alone they had Earth's 101320 Pa and 288.15 K; loaded after Mars or Titan, those of
+  Mars (610 Pa) or Titan (146700 Pa), without an error. Their default surface pressure is now
+  100000 Pa. Emanuel's rain falls at 45.4 instead of 45.7 Pa/s on TRAPPIST-1e, and at 5.9 instead of
+  13.4 Pa/s on the hot Jupiter.
+* **Fixed** — the error for a constant missing from a planet's profile advised
+  ``climt.set_constant``, which does not exist. It now names ``sympl.set_constant``.
+* **Added** — cloud physics for models that resolve clouds, for the condensible of any planet
+  whose air is known (Earth, Titan): ``climt._core.cloud_physics`` says how much vapour condenses
+  (``condensing_mass``) and how fast rain forms, evaporates and falls (``rain_rates``), for NumPy
+  and JAX. ``climt._core.climt_fv_cloud.box_cloud`` hands them to climt-fv's box with cloud. Single
+  raindrops are in ``climt._core.raindrops``. New page ``docs/user-guide/cloud_physics.qmd``.
+* **Added** — constants for falling drops: ``dynamic_viscosity_of_dry_air``,
+  ``diffusion_volume_of_dry_air``, ``diffusion_volume_of_water_vapor`` and
+  ``diffusion_volume_of_methane``. Earth's and Titan's profiles state the viscosity, thermal
+  conductivity and diffusion volume of their air. Loading a profile that does not state them sets
+  them to NaN, also sympl's ``thermal_conductivity_of_dry_air`` and a value set before loading, so
+  that no planet gets another's without a sign. A profile of your own needs the three lines if you
+  want rain on it.
+* **Fixed** — Earth's profile states ``reference_air_pressure`` (101320 Pa) and
+  ``reference_air_temperature`` (288.15 K). Loaded after Titan or Mars without a reset, Earth kept
+  theirs, for instance in the default surface pressure and in Emanuel's fall speeds.
+* **Added** — ``examples/simcloud_test/amip_runs.py`` takes ``--heat-convergence FILE`` with
+  ``--ocean slab`` and ``codron`` too, as an optional flux correction (``slab-fixed`` still requires
+  it). ``scripts/experiments/ocean_ladder_heat_sink.py`` writes the one the ocean ladder uses: a
+  constant heat sink over the ice-free sea, equal to the heat the AMIP run's surface gains there
+  (24 W m^-2 in a 12-month RRTMG run). Runs without the file do not change.
+* **Changed** — the two Earth AMIP drivers (``examples/amip/run.py`` and
+  ``examples/simcloud_test/amip_runs.py``) have the frozen atmosphere as their defaults, all in
+  ``examples/amip/settings.py``. SimCloud's critical humidity is fitted to GOCCP cloud amounts
+  (``linear_a_surf`` 2.377, ``linear_a_top`` 7.78, ``linear_power`` 14.08; SimCloud's own defaults
+  were 36, 13 and 12), and ``qcl_val`` is 0.0655 g/kg with either radiation (``SIMCLOUD_QCL_VAL``
+  replaces ``CORK_QCL_VAL``, 0.070; RRTMG runs had SimCloud's default). Two top levels are damped
+  over 10 days instead of five over 2. In 13-month RRTMG runs the net cloud radiative effect over
+  sea, 45S-45N, is -19.8 W m^-2 at 0.062 g/kg and -27.9 at 0.088 (CERES -20.9); 0.0655 is
+  interpolated. The wind at 60S and 10 hPa in June to August rises from 11-13 to 35-43 m/s
+  (ERA5 68-92). To repeat an earlier run, give its values with ``--qcl-val``, ``--linear-*``,
+  ``--damped-levels`` and ``--damping-days``. The components' own defaults do not change.
+* **Added** — ``YSUBoundaryLayer``, climt's port of the YSU nonlocal boundary layer (Hong, Noh and
+  Dudhia 2006). Over a heated surface it mixes the whole layer, with a counter-gradient term for heat
+  and momentum and entrainment through the top; elsewhere it mixes as ``StableBoundaryLayer`` does, so
+  a night side stays coupled. It takes the place of ``StableBoundaryLayer`` in a column, under
+  ``CoupledSurface`` or in the GFS core. It mixes dry static energy and returns the kinetic energy it
+  removes as heat, so the column's energy closes to round-off; ``friction_heating=False`` gives the
+  comparison with ``StableBoundaryLayer``, and ``counter_gradient=False`` and ``entrainment=False``
+  switch the nonlocal terms off. It reports the fluxes between layers. climt-fv does the mixing. It runs on JAX arrays, in ``build_column_model(backend="jax")`` and
+  ``build_gcm``, with gradients in the state and in every tuning number (``jax_parameters()``).
+  ``report_air_response=True`` reports the air's response for an implicit surface, as
+  ``StableBoundaryLayer`` does. For 18,000 columns of 28 levels it takes 0.11 s a call with NumPy and
+  0.03 under ``jax.jit`` on a CPU, against 0.02 for ``StableBoundaryLayer`` with either numba or JAX.
+  ``cloud_buoyancy=True`` adds the buoyancy of cloud and of radiative heating inside the layer, for an
+  ocean planet; it reads ``cloud_area_fraction_in_atmosphere_layer`` and the two radiative heating
+  rates. That part is climt's own, untuned, and its size is not confirmed by a case: the
+  stratocumulus of DYCOMS-II RF01 gets 3.1 mm/s of entrainment in 25 m layers (2.2 in 50 m), but
+  hardly less or more with the closure halved or doubled. In a conditionally unstable troposphere
+  with deep cloud the layer grows into that cloud, from about half cover on in a moist tropical
+  column. No default changes.
+* **Added** — ``examples/aquaplanet`` can choose its boundary layer: ``--boundary-layer`` (and
+  ``make_physics(..., boundary_layer=...)``) takes ``louis`` (the default, ``StableBoundaryLayer``),
+  ``ysu-local``, ``ysu`` and ``ysu-cloudy``. The last is refused with radiation that does not see the
+  cloud. ``--maps-every`` writes means on the model's grid, and YSU's largest depth, off by default,
+  and ``--seed`` starts a GCM from other random winds. A run without these options does what it did before.
+* **Added** — ``YSUBoundaryLayerFortran``, the YSU nonlocal boundary layer (Hong, Noh and Dudhia
+  2006) run by the original ccpp-physics Fortran, unchanged but for its cloud-top switch, which is
+  now an argument. It takes the place of ``StableBoundaryLayer`` in
+  a column, under ``CoupledSurface`` or in the GFS core, with the same drag, and mixes registered
+  tracers. It has no JAX path and no ``report_air_response``, returns no friction heat, and loses
+  2.3% of a 200 W m^-2 sensible heat flux into a dry layer 2 km deep (60 levels, 600 s step),
+  because it mixes potential temperature. Over a very stable surface its mixing nearly stops, so a
+  night side can decouple. ``cloud_top_mixing=True`` adds its mixing driven by radiative cooling at
+  the cloud top; the heat error then grows as the surface pressure departs from 1e5 Pa (16% missing
+  at 600 hPa). No default changes. The scheme comes with ``climt-fortran`` 2.1.0; climt still
+  accepts 2.0.0, without this component.
+* **Fixed** — the ``climt-fortran`` wheels carry the licences of climt, RRTMG_LW, RRTMG_SW and the
+  Mersenne Twister, besides those of YSU and SOCRATES.
+* **Added** — four quantities for the fluxes between layers, on interface levels:
+  ``upward_sensible_heat_flux_in_air_due_to_boundary_layer_mixing``,
+  ``upward_water_vapor_flux_in_air_due_to_boundary_layer_mixing``,
+  ``downward_eastward_momentum_flux_in_air_due_to_boundary_layer_mixing`` and
+  ``downward_northward_momentum_flux_in_air_due_to_boundary_layer_mixing``. The registry also has
+  ``boundary_layer_height`` and ``air_temperature_tendency_from_longwave`` and ``..._shortwave``,
+  which components already reported.
+* **Added** — ``EmanuelConvectionPython(mass_flux_closure="implicit")`` (numba and JAX) solves
+  Emanuel's relaxation of the cloud-base mass flux with the instability that convection leaves at
+  the end of the step. The default, ``"explicit"``, is Emanuel's update and gives the same results
+  as before, bit for bit; its damping grows with the timestep but its forcing does not, so
+  convection weakens at long steps. In a column cooled by 4.5 K/day (28 levels), the convective
+  rain falls from 14.3 mm/day at a 5-minute step to 11.4 at 30 minutes and 4.8 at 60; with the
+  implicit closure it goes from 14.2 to 13.6 and 13.3. In a 395-day AMIP run at 10 minutes, with a
+  prototype of it, global rain was the same to 0.01 mm/day and the wettest 1% of tropical ocean
+  days began at 27 mm/day instead of 25. The scheme runs twice per call, which takes 1.7 times as
+  long. The Fortran ``EmanuelConvection`` does not have the option.
+* **Changed** — ``StableBoundaryLayer`` and ``SimpleBoundaryLayer`` mix every tracer registered with
+  ``sympl.register_tracer``, any number of them, with the diffusivity of heat and moisture and no
+  surface flux. Register tracers before building the boundary layer, as for the dynamical core; one
+  registered later raises an error. Runs with ``SundqvistCondensation`` change, since their cloud
+  water and ice are now mixed: with the boundary layer and Sundqvist alone, the largest cloud water
+  in the lowest layer after one day is 2.4 g/kg instead of 6.6. Runs without tracers, SimCloud's
+  included, do not change.
+* **Changed** — ``EmanuelConvection`` and ``EmanuelConvectionPython`` (numba and JAX) transport every
+  tracer registered with ``sympl.register_tracer`` in their updraughts, downdraughts and compensating
+  subsidence, conserving each tracer's column mass. With ``detrain_condensate=True`` the detrained
+  cloud water and ice are added to that transport. Emanuel's scheme always had this code but climt
+  never used it. One line of it is corrected: the downdraught took in the tracer of the level below
+  the one it was passing, so a tracer with the wind's profile was moved 1-2% differently from the
+  wind. Results without tracers do not change. Rebuild ``climt-fortran``
+  for ``EmanuelConvection``: with tracers, an older install is refused, but an editable install whose
+  compiled part alone is old gives no error and keeps the uncorrected line.
+* **Changed** — ``examples/simcloud_test/amip_runs.py`` with ``--clouds sundqvist`` or ``grundner``
+  steps the condensation after the dynamical core, on the state the other physics has updated. As one
+  of the tendencies the core adds, its evaporation, the boundary layer's mixing and the new convective
+  transport together removed more cloud water than there was, and a run from day 20 of a Sundqvist
+  simulation failed within a day. SimCloud runs do not change.
+* **Added** — ``get_default_state`` starts a registered tracer that climt has no default for at zero.
+* **Fixed** — ``liquid_water_path`` and ``ice_water_path`` in the ``daily_means.nc`` of
+  ``examples/simcloud_test/amip_runs.py`` are grid means. They were sums of the in-cloud paths
+  (condensate / cover): in a 5-day Sundqvist run up to 6.0 kg m^-2 where the column held at most
+  0.8; with SimCloud 0.48 against 0.47. The model runs are unchanged.
+* **Fixed** — ``scripts/experiments/cloud_scheme_screen.py`` takes its condensate gate from the
+  grid-mean condensate of the snapshots, so runs already made can be scored again. The gate had
+  ruled out the Sundqvist and Grundner clouds on the in-cloud sum. The ``bolton`` run of
+  ``cloud_scheme_screen_runs.sh`` asks for bolton condensation; since 20 December 2026 it had
+  used the driver's new default, huang.
+* **Added** — ``examples/simcloud_test/amip_runs.py --radiation cork``: the physics of the JAX
+  AMIP (``examples/amip/run.py``), built by the same function (``examples/amip/physics.py``), with
+  the Fortran dynamics, to compare the two like for like. RRTMG stays the default, and its
+  results do not change.
+* **Changed** — ``earth_lw`` (the default longwave table) and ``earth_low_res_lw`` have a band
+  edge at 1210 cm^-1 in place of 1250, and g-points placed band by band. Doubled CH4 now adds
+  0.25 to 0.64 W m^-2 at the ground of three columns, within 0.07 of line-by-line; it added up to
+  0.23 too much. The outgoing flux of ``earth_lw`` errs by at most 0.5 W m^-2 (1.1 before). Its
+  response to doubled CH4 is 0.2 too large on two of the three columns (0.1 before), and it errs
+  more when CH4 or N2O is taken away altogether (up to 0.5). Earth results with either table move by up to
+  about 0.6 W m^-2. ``earth_default_cloud_optics`` has the new bands and fits no older table.
+* **Fixed** — ``atmosphere_convective_available_potential_energy`` from ``EmanuelConvection``
+  and ``EmanuelConvectionPython`` (NumPy and JAX) is now CAPE: the positive area of the
+  scheme's parcel from cloud base up, in J kg^-1. It was a sum in K that sets the cloud top,
+  included the layer above it, and was never positive in an AMIP state (mean -0.4; now 108,
+  with a maximum of 3912 J kg^-1). The scheme does not use the diagnostic, so nothing else
+  changes. The Fortran part needs ``climt-fortran`` built from this version.
+* **Changed** — ``earth_low_res_sw`` is a new table, and ``CorkShortwaveRadiation(
+  optics="correlated_k")`` uses it when no table is named. It has H2O, CO2, O3, O2 and CH4 at
+  their runtime amounts, in 7 bands x 3 g-points from 2000 to 57000 cm^-1; the old one had
+  H2O only, in 3 bands from 3250 to 30000. Every Earth run with it changes: on six cloudy AMIP
+  snapshots the air absorbs 18 W m^-2 more sunlight in the global mean (74.2; RRTMG 74.6),
+  the surface 11 less (180.7; RRTMG 179.0), and the planet 8 more (254.9; RRTMG 253.6). A
+  call takes longer in JAX (about 370 ms instead of 40 for 2048 columns x 28 levels) and less
+  in numba (280 instead of 1140).
+* **Added** — ``earth_sw``, the same bands and gases with 6 g-points. Against line-by-line, for
+  three columns and three sun angles, its clear-sky fluxes and absorption are within 1.1
+  W m^-2 (``earth_low_res_sw`` 3.3); overcast (60 g m^-2 of liquid, 20 of ice), within 4.9
+  (5.5). Doubled CO2 adds 1.0 to 1.3 W m^-2 of absorbed sunlight (line-by-line 1.0 to 1.4;
+  ``earth_low_res_sw`` 0.9 to 1.0). It takes about 6 times the time of ``earth_low_res_sw``
+  in JAX and twice in numba.
+* **Added** — a shortwave table may carry a CO2 axis on its main k (``co2_vmr_grid``), as the
+  Earth longwave tables do (NumPy, numba and JAX). The Earth shortwave tables use it: with CO2
+  joined to water by resort-and-rebin on 6 g-points, doubled CO2 absorbed twice too much.
+* **Changed** — ``earth_default_cloud_optics`` and ``earth_high_res_cloud_optics`` have the 7
+  shortwave bands of the Earth tables. They no longer fit tables with 3 shortwave bands.
 * **Added** — ``CorkShortwaveRadiation`` takes CO2, O3, O2 and CH4 from the state when its
   table stores them apart (NumPy and JAX). Existing tables give the same results.
 * **Added** — ``python -m scripts.spectral build`` makes shortwave tables whose g-points count
@@ -78,6 +400,23 @@ Unreleased
   ``build_table.py --longwave-table`` builds one for any k table. ``CorkLongwaveRadiation``
   reports its band edges (``longwave_band_{lower,upper}_wavenumber``), and
   ``CorkCloudOptics`` raises if they are not its table's.
+* **Added** — ``python -m scripts.spectral optimize RECIPE.toml`` chooses the bands and
+  g-points of a longwave CORK table: it searches for the layouts with the least error
+  against line-by-line at each run time, judges them on held-out columns, and writes them
+  as a table, a figure and recipes (``docs/radiative-transfer/table-generation.qmd``).
+  Gases without an amount axis (O3, CH4, N2O) are mixed as CORK does at runtime, and the
+  recipes store them in ``cork.minor_gases``. The error of the flux under overcast
+  clouds (``[[optimize.clouds]]``) can be part of the score.
+* **Added** — CORK longwave tables without a water axis can store O3, CH4 and N2O apart
+  (``cork.minor_gases`` in a recipe), at runtime amounts, also over air that absorbs
+  nothing: CH4 in Titan's nitrogen, for example. Such a table asks the state for no
+  humidity.
+* **Changed** — the mass of a gas that a CORK table stores apart follows the molar mass
+  of the planet's dry air (``molar_mass_of_dry_air``) at each call, not when the
+  component was built. Earth results are unchanged.
+* **Changed** — the CORK table builder's molar mass of CH4 is the runtime's, 16.043
+  g/mol instead of 16.04. No shipped table changes. A rebuilt Titan table would hold
+  0.02 % more CH4; the shipped Earth recipes have no CH4.
 * **Changed** — ``earth_low_res_lw`` is a new table: ``earth_lw`` without O3, CH4 and
   N2O (H2O and CO2 at runtime amounts, 14 bands x 3 g-points, ln-k interpolation). The
   old one (14 x 8) interpolated k linearly in T and ln p, which overestimates k between
@@ -308,17 +647,19 @@ Unreleased
   ``285.0007135 -> 285.0007121 K`` (``-1.39e-6 K``).
 * **Added** — ``climt.io``, output plans: one declaration of what a run
   writes, used unchanged by the numba ``ColumnModel``, ``JaxColumnModel``,
-  ``JaxGCM`` and plain sympl loops. Everything is an analysis, and the store
-  only receives what analyses emit. Public names: ``OutputPlan``,
-  ``Checkpoint``, ``RunInterrupted``, ``latest_checkpoint``, ``PlanMonitor``;
-  schedules ``Every``, ``Monthly``; analyses ``Analysis``,
-  ``DeviceAnalysis``, ``Snapshot``, ``TimeMean``, ``TimeMin``, ``TimeMax``,
-  ``Derived``, ``HostAnalysis``; transforms ``PressureLevels``,
-  ``GlobalMean``, ``ZonalMean``; store ``RunStore``, ``open_run``; and
-  ``ArraySpec`` (``climt._core.compile.ArraySpec``) for custom analyses'
-  output specs. Means, minima, maxima and space reductions propagate NaN, so
-  a blow-up stays visible; only analyses on pressure levels ignore NaN, and
-  their time aggregates store ``n_valid_<field>`` per field. Built
+  ``JaxGCM`` and plain sympl loops. Everything written is an
+  ``Output(name, fields, steps)``: the fields go through the steps in order,
+  and what leaves the last one is written, as in ``Output("daily",
+  ["air_temperature"], [PressureLevels([50000]), Mean(Every(days=1))])`` or
+  ``Output("hottest_day", ["surface_temperature"], [Mean(Every(days=1)),
+  Max(Monthly())])``. Steps: ``PressureLevels``, ``ZonalMean``,
+  ``GlobalMean``; ``Sample``, ``Mean``, ``Min``, ``Max``, with a period
+  ``Every`` or ``Monthly``; and your own, from ``Transform``, ``TimeStep`` or,
+  for Python code such as a tracker, ``HostStep``. Other public names:
+  ``OutputPlan``, ``Checkpoint``, ``RunInterrupted``, ``latest_checkpoint``,
+  ``PlanMonitor``, ``Derived``, ``RunStore``, ``open_run`` and ``ArraySpec``.
+  NaN propagates, so a blow-up stays visible; only what follows
+  ``PressureLevels`` ignores it, and stores ``n_valid_<field>``. Built
   models take a plan in ``run(n_steps, outputs=plan)`` and the new
   ``run_until(end_time, outputs=plan)``; ``plan.monitor(timestep)`` drives
   it from a sympl loop; ``run_function(n_steps, plan)`` stays pure for
@@ -327,7 +668,12 @@ Unreleased
   continue a run (bit for bit for the built models), and SIGTERM/SIGINT
   checkpoint at the next cut. New ``io`` extra
   (``pip install "climt[io]"``: zarr, pyarrow, xarray); ``import climt``
-  imports none of them. Documented in ``docs/user-guide/output.qmd``.
+  imports none of them. Documented in ``docs/user-guide/output.qmd`` and
+  ``docs/user-guide/output_recipes.qmd``. The classes ``TimeMean``,
+  ``TimeMin``, ``TimeMax``, ``Snapshot``, ``DeviceAnalysis`` and
+  ``HostAnalysis`` of earlier development versions are gone, with their
+  keywords ``emit=``, ``sample=``, ``levels=`` and ``reduce=``: finish a run
+  started with them on the climt that started it.
 * **Changed** — ``examples/aquaplanet/run.py`` writes its output through one
   ``OutputPlan``: daily global and zonal means of the profiles, daily global
   means of the surface fields and of ``toa_net_downward_radiative_flux``,

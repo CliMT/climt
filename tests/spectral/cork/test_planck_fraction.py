@@ -27,3 +27,13 @@ def test_uniform_planck_fraction_band_integral():
     # temperatures, so the per-T sum across bands should be ~1.
     band_sums = cork[:, 0, :].sum(axis=0)
     np.testing.assert_allclose(band_sums, 1.0, atol=1e-2)
+
+
+def test_planck_flux_integrates_to_sigma_T4():
+    from scripts.spectral.cork.planck_fraction import planck_flux
+
+    T = np.array([200.0, 300.0])
+    nu = np.arange(0.5, 6000.0, 1.0)
+    flux = planck_flux(nu, T[:, None])
+    assert flux.shape == (2, nu.size)
+    np.testing.assert_allclose(flux.sum(axis=1), 5.670374419e-8 * T ** 4, rtol=1e-4)

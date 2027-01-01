@@ -174,7 +174,7 @@ def _heating_rate_jax(net_flux, p_int, g, cpd):
 
 def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
                 jtable, sigma, g, cpd, h2o_molar_mass_ratio,
-                diffusivity_factor=DIFFUSIVITY_FACTOR, minor_vmr=None):
+                diffusivity_factor=DIFFUSIVITY_FACTOR, minor_mmr=None):
     """Differentiable LW orchestrator: optics -> Planck -> transport -> heating.
 
     Args:
@@ -182,7 +182,8 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         p: (nlev, ncol) layer pressure [Pa]
         p_int: (nlev+1, ncol) interface pressure [Pa]
         T_surf: (ncol,) surface temperature [K]
-        h2o: (nlev, ncol) specific humidity [kg/kg]
+        h2o: (nlev, ncol) specific humidity [kg/kg]; not used, as co2, by a
+            table without axes
         co2: (nlev, ncol) CO2 volume mixing ratio [mol/mol]
         emissivity: (nband, ncol) surface emissivity
         tau_cloud: (nlev, ncol, nband) cloud optical depth
@@ -192,8 +193,8 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         cpd: dry-air heat capacity [J/kg/K]
         h2o_molar_mass_ratio: M_H2O / M_dry_air, for specific humidity ->
             H2O mole fraction (the registry's; see common.molar_mass_ratio)
-        minor_vmr: (nminor, nlev, ncol) mole fractions of the table's minor
-            gases (needed when it has them)
+        minor_mmr: (nminor, nlev, ncol) mass mixing ratios of the table's minor
+            gases [kg per kg of air] (needed when it has them)
 
     Returns:
         tendency: (nlev, ncol) temperature tendency [K/s]
@@ -204,7 +205,7 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         tau: (nband, ngpt, nlev, ncol) total optical depth
     """
     nlev, ncol = T.shape
-    # gas amount is column air mass (premixed-bg); H2O enters via the X axis.
+    # gas amount is column air mass (k per kg of air); H2O enters via the X axis.
     air = _column_amount_jax(jnp.ones((nlev, ncol)), p_int, g)
     gas_amounts = air[None, :, :]                       # (1,nlev,ncol)
 
@@ -231,7 +232,7 @@ def cork_lw_jax(T, p, p_int, T_surf, h2o, co2, emissivity, tau_cloud,
         ndim=jtable.ndim)
     if jtable.minor is not None:
         from ..optics.minor_gases import minor_gas_tau
-        tau = minor_gas_tau(jnp, jtable.minor, tau, T, log_p, minor_vmr, air, jtable.log_tp)
+        tau = minor_gas_tau(jnp, jtable.minor, tau, T, log_p, minor_mmr, air, jtable.log_tp)
 
     # cloud optical depth: (nlev,ncol,nband) -> (nband,1,nlev,ncol)
     tau = tau + jnp.transpose(tau_cloud, (2, 0, 1))[:, None, :, :]

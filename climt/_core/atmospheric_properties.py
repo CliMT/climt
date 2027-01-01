@@ -30,11 +30,32 @@ _snapshot_stack = []
 _condensible_stack = []  # parallel to _snapshot_stack; tracks species before each load
 _composition_stack = []  # parallel to _snapshot_stack; tracks [composition] before each load
 _orbit_stack = []  # parallel to _snapshot_stack; tracks [orbit] state before each load
+_profile_stack = []  # parallel to _snapshot_stack; tracks the profile's name and path before each load
 
 _active_profile = {"name": None, "path": None}
 _active_condensible = {"species": "water", "svp_formula": 0}
 _active_composition = {}
 _active_orbit = {"defined": True, "synchronous": False}
+
+# Of the dry air, so a planet's own. Earth's are the defaults, but no other planet's.
+_TRANSPORT_PROPERTIES = (
+    ("dynamic_viscosity_of_dry_air", "Pa s"),
+    ("thermal_conductivity_of_dry_air", "W/m/degK"),
+    ("diffusion_volume_of_dry_air", "cm^3/mol"),
+)
+
+# What every planet has. A profile must state all of it: a constant left out would keep the
+# value of the planet loaded before.
+_REQUIRED_CONSTANTS = (
+    "gravitational_acceleration",
+    "planetary_radius",
+    "planetary_rotation_rate",  # or synchronous_rotation = true in [orbit]
+    "molar_mass_of_dry_air",
+    "gas_constant_of_dry_air",
+    "heat_capacity_of_dry_air_at_constant_pressure",
+    "reference_air_pressure",
+    "reference_air_temperature",
+)
 
 _ORBIT_CONSTANTS = (
     "orbital_period",
@@ -185,6 +206,46 @@ def _parse_toml(path):
     return _parse_toml_from_dict(data)
 
 
+def _check_complete(constants, synchronous, path):
+    """Refuse a profile that leaves out a constant of _REQUIRED_CONSTANTS."""
+    missing = [name for name in _REQUIRED_CONSTANTS if name not in constants
+               and not (synchronous and name == "planetary_rotation_rate")]
+    if missing:
+        raise ValueError(
+            f"{path}: a profile must state every constant that all planets have, or it would keep "
+            f"that of the planet loaded before. Missing: {', '.join(missing)}. State each as "
+            "name = { value = ..., units = ... }; synchronous_rotation = true in [orbit] stands "
+            "for planetary_rotation_rate.")
+
+
+def _withhold_missing_transport_properties(constants):
+    """Mark as missing (NaN) what a profile does not say about its air's viscosity,
+    conductivity and diffusion volume: the values in the registry are those of the
+    air loaded before, or Earth's."""
+    for name, units in _TRANSPORT_PROPERTIES:
+        constants.setdefault(name, (math.nan, units))
+
+
+def dry_air_transport_properties():
+    """(dynamic viscosity in Pa s, thermal conductivity in W/m/K, Fuller's diffusion
+    volume in cm^3/mol) of the active planet's dry air. Raises ConstantNotFoundError
+    if its profile lacks one: another planet's would be wrong without a sign."""
+    values = []
+    for name, units in _TRANSPORT_PROPERTIES:
+        value = float(get_constant_checked(name, units))
+        if math.isnan(value):
+            raise ConstantNotFoundError(name, profile_name=_active_profile["name"],
+                                        profile_path=_active_profile["path"])
+        values.append(value)
+    return tuple(values)
+
+
+def reference_air():
+    """(pressure in Pa, temperature in K) of the air at the ground of the active planet."""
+    return (float(get_constant_checked("reference_air_pressure", "Pa")),
+            float(get_constant_checked("reference_air_temperature", "degK")))
+
+
 def _snapshot_constants(keys):
     """Capture current values of the given constants from sympl."""
     snap = {}
@@ -206,6 +267,12 @@ def load_atmospheric_properties(name_or_path):
     Args:
         name_or_path: Built-in profile name (e.g., "earth", "mars",
             "hot_jupiter") or path to a custom .toml file.
+
+    Raises:
+        ValueError: If the profile leaves out a constant that every planet
+            has (gravity, radius, rotation rate, the dry air's molar mass, gas
+            constant and heat capacity, and the reference air pressure and
+            temperature). No constant is changed then.
     """
     path = _resolve_profile_path(name_or_path)
     with open(path, "rb") as f:
@@ -224,6 +291,8 @@ def load_atmospheric_properties(name_or_path):
     # (gas constant from molar mass, reference temperatures...).
     derived, svp_formula = derive_condensible_constants(raw, constants, species)
     constants.update(derived)
+    _check_complete(constants, synchronous, path)
+    _withhold_missing_transport_properties(constants)
 
     # Snapshot current state before overwriting (include Ω when derived from orbit).
     snap_keys = dict(constants)
@@ -233,6 +302,7 @@ def load_atmospheric_properties(name_or_path):
     _condensible_stack.append(dict(_active_condensible))
     _composition_stack.append(dict(_active_composition))
     _orbit_stack.append(dict(_active_orbit))
+    _profile_stack.append(dict(_active_profile))
 
     _active_profile["name"] = os.path.splitext(os.path.basename(path))[0]
     _active_profile["path"] = path
@@ -267,8 +337,7 @@ def reset_atmospheric_properties():
         if val is not None:
             value, units = val
             set_constant(key, value, units)
-    _active_profile["name"] = None
-    _active_profile["path"] = None
+    _active_profile.update(_profile_stack.pop())
     _active_condensible.update(_condensible_stack.pop())
     _active_composition.clear()
     _active_composition.update(_composition_stack.pop())

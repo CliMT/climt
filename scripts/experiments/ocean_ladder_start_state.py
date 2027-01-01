@@ -107,8 +107,8 @@ def steady_deep(state, t_obs, tau_x, tau_y, guess):
     from sympl import get_constant
     from climt import CodronOcean
     from climt._components.codron_ocean.geometry import (
-        build_ocean_grid, to_model_order, to_ocean_order)
-    from climt._components.codron_ocean.kernels_jax import grid_to_jax, split_parameters
+        build_ocean_grid, grid_to_jax, to_model_order, to_ocean_order)
+    from climt._components.codron_ocean.kernels import split_parameters
     from climt._components.codron_ocean.offline import deep_steady_state
 
     grid = build_ocean_grid(state["latitude"].values, state["longitude"].values,

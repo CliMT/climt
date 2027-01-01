@@ -23,6 +23,8 @@ Components represent physical processes. They compute tendencies or diagnostics 
 - **`EmanuelConvection`**: Emanuel convection scheme (with pure Python and C-extension variants).
 - **`DryConvectiveAdjustment`**: Conservative scheme to maintain the dry adiabat.
 - **`HuangCondensation`**: Condenses supersaturated vapour with mixed-phase (Huang 2018) saturation (`GridScaleCondensation` is the liquid-only alternative).
+- **`BulkMicrophysics`**: Carries [cloud water and rain](cloud_physics.qmd#in-a-column) in thin layers, for any planet's liquid. No ice and no cloud fraction.
+- **`CloudSC`**: ECMWF's cloud scheme: carries [cloud liquid, ice, rain, snow and a cloud cover](cloudsc.qmd). Water on Earth only.
 
 ### Surface & Boundary Layer
 - **`SlabSurface`**: Simple surface energy balance with a prescribed heat capacity/mixed layer depth.
@@ -30,6 +32,7 @@ Components represent physical processes. They compute tendencies or diagnostics 
 - **`IceSheet`**: 1-D snow-ice energy balance model.
 - **`SimplePhysics`**: Interface to the Reed and Jablonowski (2012) simple physics for boundary layer tendencies.
 - **`StableBoundaryLayer`**: Diffusion-based boundary layer scheme.
+- **`YSUBoundaryLayer`**: Nonlocal boundary layer: large eddies mix the whole layer over a heated surface.
 
 ### Idealized Forcing & Insolation
 - **`HeldSuarez`**: Newtonian cooling and Rayleigh friction for idealized GCMs.

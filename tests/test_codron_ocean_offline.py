@@ -9,10 +9,9 @@ import numpy as np  # noqa: E402
 from sympl import get_constant  # noqa: E402
 
 import climt  # noqa: E402
-from climt._components.codron_ocean.geometry import build_ocean_grid, to_ocean_order  # noqa: E402
-from climt._components.codron_ocean.kernels import OceanParameters  # noqa: E402
-from climt._components.codron_ocean.kernels_jax import (  # noqa: E402
-    _GridArrays, _ocean_step, grid_to_jax, split_parameters)
+from climt._components.codron_ocean.geometry import build_ocean_grid, grid_to_jax  # noqa: E402
+from climt._components.codron_ocean.kernels import (  # noqa: E402
+    OceanParameters, join_parameters, ocean_step, split_parameters)
 from climt._components.codron_ocean.offline import (  # noqa: E402
     deep_steady_state, layer_convergence)
 
@@ -64,9 +63,8 @@ def test_layer_convergence_matches_step():
     switches = switches._replace(substep_seconds=60.0)
     ts, td, tx, ty = _fields(grid)
     dt = 60.0
-    arrays = _GridArrays(**{n: getattr(grid, n) for n in _GridArrays._fields})
-    ts1, td1, _ = _ocean_step(ts, td, tx, ty, jnp.zeros_like(ts), None, arrays, numbers,
-                              switches, dt)
+    forcing = {"net_downward_heat_flux": jnp.zeros_like(ts), "tau_x": tx, "tau_y": ty}
+    ts1, td1, _ = ocean_step(ts, td, forcing, grid, join_parameters(switches, numbers), dt)
     rho_c = numbers.sea_water_density * numbers.sea_water_heat_capacity
     step1 = rho_c * numbers.mixed_layer_depth * (np.asarray(ts1) - np.asarray(ts)) / dt
     step2 = rho_c * numbers.deep_layer_depth * (np.asarray(td1) - np.asarray(td)) / dt

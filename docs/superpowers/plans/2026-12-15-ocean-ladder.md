@@ -410,10 +410,11 @@ All runs come from `~/github/climt-runs/ocean-ladder` with `PYTHONPATH` set to i
   - `... --steady-state --out start_steady.nc` (for E3). If the solve fails, use `start_rule.nc` for E3 and write that in `RUNS.md`.
   - Comment on #47 when E1 finishes.
 - [ ] **Step 3: E2, E3, A1, A2** (taking turns on the cores; E3 first, since it is longest):
-  - E3: `--ocean codron --start-from start_steady.nc --days 10950`;
-  - E2: `--ocean slab --start-from start_rule.nc --days 5475`;
+  - first the heat sink, from the finished E1: `ocean_ladder_heat_sink.py --run E1 --years 2 11 --out heat_sink.nc`;
+  - E3: `--ocean codron --heat-convergence heat_sink.nc --start-from start_steady.nc --days 10950`;
+  - E2: `--ocean slab --heat-convergence heat_sink.nc --start-from start_rule.nc --days 5475`;
   - A1/A2: `codron_aquaplanet.py`, 15 and 30 years.
-- [ ] **Step 4: E3 pass test** after year 30, over the last 10 model years: |global-mean TOA net| < 0.5 W m⁻² and |trend of global-mean T₂| < 0.01 K yr⁻¹.
+- [ ] **Step 4: E3 pass test** after year 30, over the last 10 model years: |ocean heat uptake as a global mean (net surface flux + heat sink + floor heat over sea)| < 0.5 W m⁻² and |trend of global-mean T₂| < 0.01 K yr⁻¹.
   - If it fails, continue in 3650-day chunks (`--restart --days 3650`) and retest, up to 60 years in total.
   - At 60 years, stop and report.
   - Write each test's numbers in `RUNS.md`. Comment on #48 when E2, E3, A1 and A2 are done.

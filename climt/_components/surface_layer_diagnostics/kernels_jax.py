@@ -7,13 +7,13 @@ from .kernels import _surface_layer_drag, _surface_layer_fields
 
 
 def surface_layer_fields_jax(t1, q1, u1, v1, p1, ps, ts, qs,
-                             z0, c_dm, c_dh, kappa, g, rd):
+                             z0, c_dm, c_dh, kappa, g, rd, cp):
     require_x64(t1, q1, u1, v1, p1, ps, ts, qs, z0, c_dm, c_dh)
     args = [
         jnp.asarray(a)
         for a in (t1, q1, u1, v1, p1, ps, ts, qs, z0, c_dm, c_dh)
     ]
-    return _surface_layer_fields(jnp, *args, kappa, g, rd)
+    return _surface_layer_fields(jnp, *args, kappa, g, rd, cp)
 
 
 def surface_layer_drag_jax(t1, u1, v1, p1, ps, ts, z0, over_sea, min_wind,

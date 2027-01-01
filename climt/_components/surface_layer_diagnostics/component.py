@@ -44,10 +44,20 @@ class SurfaceLayerDiagnostics(DiagnosticComponent):
 
     * ``air_temperature_at_2m`` and ``specific_humidity_at_2m`` interpolate
       between ``surface_temperature`` / ``surface_specific_humidity`` and the
-      lowest model level (no evaporative beta);
+      lowest model level (no evaporative beta). For temperature it is dry static
+      energy, ``T + g z / c_p`` with ``z`` above the surface, that is interpolated, so
+      a well-mixed layer has the dry adiabat's temperature at 2 m;
     * the 10 m wind is ``weight * (u1, v1)``, where ``weight`` is the profile
       value for a unit level speed, keeping ``|U10| <= |U1|`` and giving zero
       10 m wind for a calm column.
+
+    The stability correction is what the drag coefficients imply: positive in
+    unstable air, where drag exceeds its neutral value. It is judged for heat and
+    momentum separately. Where it is zero or negative it is linear in height; where
+    it is positive the profile is the unstable one of Geleyn (1988, Tellus 40A,
+    347-351), which puts most of the change close to the surface. Both are the
+    logarithmic law at neutral. With ``C_Dh = 0`` temperature and humidity are linear
+    in height, and so is the wind with ``C_Dm = 0``.
 
     The lowest-level height is ``z1 = max((R_d T1 / g) ln(ps / p1), 2 m)``.
 
@@ -113,10 +123,12 @@ class SurfaceLayerDiagnostics(DiagnosticComponent):
         self._kappa = get_constant("von_karman_constant", "dimensionless")
         self._g = get_constant("gravitational_acceleration", "m/s^2")
         self._rd = get_constant("gas_constant_of_dry_air", "J/kg/degK")
+        self._cp = get_constant(
+            "heat_capacity_of_dry_air_at_constant_pressure", "J/kg/degK")
         super().__init__(**kwargs)
 
     def array_call(self, state):
-        kappa, g, rd = self._kappa, self._g, self._rd
+        kappa, g, rd, cp = self._kappa, self._g, self._rd, self._cp
         list_out = run_diagnostics(self._diagnostics, state)
         z0 = (list_out if _Z0_NAME in list_out else state)[_Z0_NAME]
         c_dm = (list_out if _CM_NAME in list_out else state)[_CM_NAME]
@@ -126,7 +138,7 @@ class SurfaceLayerDiagnostics(DiagnosticComponent):
             state["eastward_wind"][0], state["northward_wind"][0],
             state["air_pressure"][0], state["surface_air_pressure"],
             state["surface_temperature"], state["surface_specific_humidity"],
-            z0, c_dm, c_dh, kappa, g, rd,
+            z0, c_dm, c_dh, kappa, g, rd, cp,
         )
         if any(is_jax_array(v) for v in state.values()) or any(
             is_jax_array(v) for v in list_out.values()

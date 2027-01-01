@@ -69,8 +69,8 @@ class CorkCloudOptics(DiagnosticComponent):
     single-scattering albedo that gives the mean reflectivity of a very thick
     cloud (SOCRATES's thick average). An albedo weighted by the extinction (the
     thin average, used until 23 Dec 2026) makes clouds absorb too much in the
-    wide 3250-8000 cm^-1 band: 43 W m^-2 for 60 g m^-2 of liquid with the sun
-    overhead, against line-by-line, where the thick one errs by 1. The longwave has
+    wide 3250-7700 cm^-1 band: 29-38 W m^-2 for 60 g m^-2 of liquid with the sun
+    overhead, against line-by-line, where the thick one errs by 2. The longwave has
     absorption only, as CORK's longwave solver has.
 
     Water paths are in-cloud. The droplet size is the effective radius,
@@ -83,9 +83,8 @@ class CorkCloudOptics(DiagnosticComponent):
     The table must have the bands of the radiation's k tables:
     ``earth_default_cloud_optics`` (the default) has those of ``earth_lw``
     and ``earth_low_res_lw``, ``earth_high_res_cloud_optics`` those of
-    ``earth_high_res_lw``, both with the
-    shortwave bands of ``earth_low_res_sw``. ``earth_sw_cloud_optics`` has
-    those of ``earth_lw`` and ``earth_sw``. ``CorkLongwaveRadiation``
+    ``earth_high_res_lw``, both with the shortwave bands of ``earth_sw`` and
+    ``earth_low_res_sw``. ``CorkLongwaveRadiation``
     reports its band edges (``longwave_band_{lower,upper}_wavenumber``;
     ``get_default_state`` fills them too), and this component raises
     ``ValueError`` if they differ from the table's. NaN edges (no radiation

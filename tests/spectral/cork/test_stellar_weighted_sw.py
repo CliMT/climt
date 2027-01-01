@@ -91,6 +91,33 @@ def test_rayleigh_air_matches_the_optical_depth_of_the_atmosphere():
     np.testing.assert_allclose(k * 101325 / 9.807, 0.0973, rtol=0.02)
 
 
+def test_co2_axis(recipe_path, monkeypatch, tmp_path):
+    """CO2 on an axis of the main k: k(..., H2O, CO2) of each band's own wavenumbers."""
+    co2 = [1e-5, 1e-4, 1e-3]
+
+    def fake(**kw):
+        scale = 1.0 if kw.get("co2_vmr_grid") is None else np.asarray(kw["co2_vmr_grid"])[:, None]
+        shape = (2, 2) + tuple(len(kw[f"{g}_vmr_grid"]) for g in ("h2o", "co2")
+                               if kw.get(f"{g}_vmr_grid") is not None)
+        return np.broadcast_to(scale * kw["nu_grid"], shape + kw["nu_grid"].shape).copy()
+    monkeypatch.setattr(build_mod, "kappa_grid", fake)
+    text = RECIPE.replace("h2o_vmr_grid = [1e-6, 1e-2]",
+                          f"h2o_vmr_grid = [1e-6, 1e-2]\nco2_vmr_grid = {co2}")
+    text = text.replace("CO2 = [[2000.0, 5000.0]], ", "")
+    r = load(recipe_path(text))
+    assert set(r.lines) == {"H2O", "CO2"} and not r.minor_lines
+    out = tmp_path / "toy.nc"
+    build_mod.build_table(r, str(out))
+
+    from climt._components.cork.optics.correlated_k import load_k_table
+    t = load_k_table(str(out))
+    np.testing.assert_allclose(t["co2_vmr_grid"], co2, rtol=1e-6)
+    k = np.asarray(t["k_coefficients"], float)
+    assert k.shape == (1, 3, 3, 2, 2, 2, 3)
+    np.testing.assert_allclose(k[0, 0, ..., 1:] / k[0, 0, ..., :-1], 10.0, rtol=1e-6)
+    assert np.all(k[0, 0, 0, ..., 0] > 0.02) and np.all(k[0, 2] == 0.0)
+
+
 def test_toy_build(recipe_path, monkeypatch, tmp_path):
     calls = []
 

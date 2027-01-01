@@ -19,6 +19,9 @@ from tests.jax_cases import (  # noqa: E402
 )
 
 
+GASES = {"O3": 1e-6, "O2": 0.2095, "CH4": 1.8e-6}      # those a table may store apart
+
+
 def _make_sw_state(planet_name, as_jax, zenith=None):
     comp = CorkShortwaveRadiation(optics="correlated_k", table=CORK_TABLES[planet_name][1])
     col = planet_column(planet_name)
@@ -45,6 +48,10 @@ def _make_sw_state(planet_name, as_jax, zenith=None):
     }
     if comp._premixed_bg:
         state["h2o"] = xp.asarray(col["specific_humidity"])
+    if comp._has_co2_axis:
+        state["co2"] = xp.full((nlev, ncol), 4e-4, dtype=np.float64)
+    for gas in comp._minor_gases:
+        state[f"minor_{gas}"] = xp.full((nlev, ncol), GASES[gas], dtype=np.float64)
     return comp, state
 
 
@@ -128,10 +135,11 @@ def test_array_call_parity(planet_name):
 @pytest.mark.parametrize("planet_name", PLANETS)
 def test_log_interpolation_parity(planet_name):
     """A table with ``k_interpolation = "log"`` is read by the same rule on JAX
-    as on NumPy, with (6-D) and without (5-D) an H2O axis."""
+    as on NumPy, with and without H2O and CO2 axes."""
     with planet(planet_name):
         comp, s_np = _make_sw_state(planet_name, as_jax=False)
         _, s_jx = _make_sw_state(planet_name, as_jax=True)
+        comp._table = dict(comp._table, k_interpolation=np.array("linear"))
         linear = comp.array_call(s_np)[0]["T"]
         comp._table = dict(comp._table, k_interpolation=np.array("log"))
         comp._jax_table = None
@@ -203,7 +211,7 @@ def test_jit_matches_eager(planet_name):
         ("non_premixed", "pre-mixed"),
         ("multi_gas", "single-gas"),
         ("esft", "additive"),
-        ("seven_d", "5- or 6-dimensional"),
+        ("seven_d", "co2_vmr_grid=False"),
         ("missing_h2o_grid", "H2O"),
         ("continuum", "continuum_kappa"),
     ],
@@ -226,6 +234,7 @@ def test_refusals(case, word):
             comp._table = dict(comp._table, overlap_method=np.array("esft"))
         elif case == "seven_d":
             comp._table = dict(comp._table, k_coefficients=np.zeros((1, 2, 2, 2, 2, 2, 2)))
+            comp._has_co2_axis = False
         elif case == "missing_h2o_grid":
             table = dict(comp._table)
             del table["h2o_vmr_grid"]

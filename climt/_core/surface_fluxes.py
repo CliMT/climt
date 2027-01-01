@@ -5,14 +5,15 @@ SimplePhysics, BucketHydrology, SecondBEST, and surface coupling paths.
 The floating-point operation order matches BucketHydrology bit for bit.
 """
 import numpy as np
+from climt_fv import SurfaceEnd
 from sympl import get_constant
 
 from .condensibles import get_condensible_constants
 
 #: d(sensible upward heat flux)/d(surface temperature), W m^-2 K^-1: one half
 #: of the linearised surface coupling coefficient used by snow/ice/soil columns
-#: that couple their skin implicitly (:class:`climt._core.snow_ice_column.Flux`
-#: ``coefficient``).
+#: that couple their skin implicitly (the ``coefficient`` of
+#: :func:`climt._core.ice_column.ice_step`).
 SENSIBLE_FLUX_DERIVATIVE = "surface_upward_sensible_heat_flux_derivative"
 #: d(latent upward heat flux)/d(surface temperature), W m^-2 K^-1: the other
 #: half of the linearised surface coupling coefficient (paired with
@@ -26,6 +27,9 @@ SENSIBLE_FLUX_CORRECTION = "surface_upward_sensible_heat_flux_correction"
 #: ``F_up_applied - F_up_given``, W m^-2 (upward positive). ``CoupledSurface`` adds it
 #: to the given flux, so the air receives the flux the surface actually applied.
 LATENT_FLUX_CORRECTION = "surface_upward_latent_heat_flux_correction"
+#: R (m^2 s kg^-1): what an upward surface flux of 1 kg m^-2 s^-1 adds to a passive amount
+#: per mass in the lowest layer over the step, mixing included.
+AIR_RESPONSE = "air_response_resistance_to_surface_flux"
 #: The lowest layer's temperature rise ``R H / cp`` (K) and humidity rise ``R E`` (kg kg^-1)
 #: from the surface flux the boundary layer applied in its last call, R being its
 #: ``air_response_resistance_to_surface_flux``. The state's lowest-layer values minus these
@@ -33,6 +37,12 @@ LATENT_FLUX_CORRECTION = "surface_upward_latent_heat_flux_correction"
 #: formula with the air's response (``bulk_fluxes(..., air_response=R)``).
 AIR_TEMPERATURE_RESPONSE = "air_temperature_response_to_surface_flux"
 AIR_HUMIDITY_RESPONSE = "specific_humidity_response_to_surface_flux"
+#: What ``report_air_response=True`` adds to a boundary layer's diagnostics.
+AIR_RESPONSE_PROPERTIES = {
+    AIR_RESPONSE: {'dims': ['*'], 'units': 'm^2 s kg^-1'},
+    AIR_TEMPERATURE_RESPONSE: {'dims': ['*'], 'units': 'K'},
+    AIR_HUMIDITY_RESPONSE: {'dims': ['*'], 'units': 'kg kg^-1'},
+}
 
 
 def air_response_increments(air_response, sensible_heat_flux, latent_heat_flux,
@@ -42,6 +52,29 @@ def air_response_increments(air_response, sensible_heat_flux, latent_heat_flux,
     NumPy or JAX arrays. Used by the boundary layers, with their own ``cp`` and ``Lv``."""
     return (air_response * sensible_heat_flux / heat_capacity,
             air_response * latent_heat_flux / latent_heat)
+
+
+def surface_ends(surface_fluxes, field, exchange, latent_heat):
+    """``(heat, vapour)``, the ``climt_fv.SurfaceEnd`` of a boundary layer's mixing in the mode ``surface_fluxes``.
+
+    ``'bulk'``: exchange with the surface at the conductance ``exchange`` (kg m^-2 s^-1), implicit in the lowest
+    layer. ``'external'``: the state's two fluxes. ``None``: nothing. ``field(name)`` gives an input.
+    """
+    if surface_fluxes == 'bulk':
+        return (SurfaceEnd(exchange=exchange, target=field('surface_temperature')),
+                SurfaceEnd(exchange=exchange, target=field('surface_specific_humidity')))
+    if surface_fluxes == 'external':
+        return (SurfaceEnd(field('surface_upward_sensible_heat_flux')),
+                SurfaceEnd(field('surface_upward_latent_heat_flux') / latent_heat))
+    return SurfaceEnd(), SurfaceEnd()
+
+
+def air_response_diagnostics(response, field, heat_capacity, latent_heat):
+    """The diagnostics of ``AIR_RESPONSE_PROPERTIES`` for the response R of the lowest layer and the state's fluxes."""
+    warming, moistening = air_response_increments(
+        response, field('surface_upward_sensible_heat_flux'), field('surface_upward_latent_heat_flux'),
+        heat_capacity, latent_heat)
+    return {AIR_RESPONSE: response, AIR_TEMPERATURE_RESPONSE: warming, AIR_HUMIDITY_RESPONSE: moistening}
 
 
 def condensate_latent_heat_and_density():

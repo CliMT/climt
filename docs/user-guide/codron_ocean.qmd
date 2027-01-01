@@ -301,7 +301,9 @@ $\Delta t \sum A F_{\text{net}}$ to round-off.
 10 m wind (`air_temperature_at_2m`, `specific_humidity_at_2m`,
 `eastward_wind_at_10m`, `northward_wind_at_10m`), interpolated between the
 surface and the lowest model level with the stability-dependent surface-layer
-profile of the BEST scheme (see [SecondBEST](second_best.qmd)). It is a
+profile of the BEST scheme (see [SecondBEST](second_best.qmd)), or in unstable
+air that of Geleyn (1988). The 2 m temperature comes from dry static energy, so it
+follows the dry adiabat where the layer is well mixed. It is a
 `DiagnosticComponent` and works with any surface scheme:
 
 ``` python
@@ -624,7 +626,7 @@ papers:
 ## Source
 
 - Component: [`climt/_components/codron_ocean/component.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/component.py)
-- NumPy and JAX kernels: [`kernels.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/kernels.py), [`kernels_jax.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/kernels_jax.py)
+- Mass fluxes and the step, for NumPy and JAX: [`kernels.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/kernels.py). The transport and the diffusion of heat are [climt-fv](https://github.com/CliMT/climt-fv)'s `layered_transport` and `horizontal_diffusion`.
 - Grid geometry: [`geometry.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/geometry.py)
 - Coupling accumulator: [`coupling.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/codron_ocean/coupling.py)
 - Coupling wrapper and monthly climatology: [`coupled_surface.py`](https://github.com/CliMT/climt/blob/develop/climt/_components/coupled_surface.py)

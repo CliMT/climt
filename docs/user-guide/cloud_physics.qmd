@@ -1,0 +1,231 @@
+---
+title: "Cloud and rain, in columns and for a model that resolves clouds"
+bibliography: ../../references.bib
+---
+
+A model with grid cells of a few hundred metres carries cloud water with the
+air. It then needs three things that a dynamical core does not know: how much
+vapour condenses, how fast cloud turns into rain, and how fast rain evaporates
+and falls. climt provides them for the condensible of any planet whose air it
+knows, water on Earth and methane on Titan so far.
+
+In a column of climt the component `BulkMicrophysics` does the rest too: it
+[carries the water and lets the rain fall](#in-a-column).
+
+**The split in one paragraph.** For a core of its own kind, climt returns amounts and speeds, never a
+temperature. The core that owns the air turns an amount into a temperature with
+its own heat capacities, carries the water, lets the rain fall and keeps the
+budgets. So the budgets of energy and water close whatever climt returns, and
+rain that falls through several layers can evaporate a little in each.
+
+## In climt-fv's box
+
+`climt._core.climt_fv_cloud.box_cloud` hands the active planet to the cloudy
+box of [climt-fv](https://github.com/CliMT/climt-fv). This is methane over
+Titan:
+
+```python
+import climt
+from climt._core.climt_fv_cloud import box_cloud
+from climt_fv.benard import box, cases
+
+climt.load_atmospheric_properties("titan")
+config, params, column, start = cases.compressible_box(
+    "cloudy", cells=(12, 1, 12), depth=2e4, width=2e4, t_ground=93.65, t_rad=70., lapse=1e-3,
+    humidity=1., noise=.3, limiter=(None, "monotone"), **box_cloud()._asdict())
+dt = .9 * box.max_stable_dt(start, config, params, column)
+end = box.run(start, config, params, column, dt, 20).state
+vapour, cloud, rain = (water.sum(axis=0).mean() for water in end.air.water)
+print(f"vapour {vapour:.0f}, cloud {cloud:.2f}, rain {rain:.2g} kg/m2")
+```
+
+The planet's constants are read once, in `box_cloud()`. Loading another planet
+later does not change a box that exists. If you change gravity or the air in the
+box's own parameters, call `box_cloud()` again: the fall speed was fitted to the
+old ones.
+
+## Condensation
+
+A layer whose vapour exceeds saturation condenses until it is saturated. If it
+is below saturation, its cloud evaporates until the air is saturated or the
+cloud is gone. Nothing lags behind, so there is no condensation time to choose.
+
+Let $x$ be the mass that condenses per area. It releases heat, so the
+saturation pressure rises while the vapour pressure falls, and $x$ is where the
+two meet:
+
+$$
+e(x) = e_s\big(T(x)\big), \qquad
+T(x) = \frac{C\,T + L_0\,x}{C + (c_l - c'_v)\,x} .
+$$ {#eq-condense}
+
+Here $C$ is the heat capacity of the layer before, $L_0$ the latent heat
+continued to 0 K, $c_l$ the heat capacity of the liquid and $c'_v$ that of the
+vapour: at constant pressure if the layer keeps its pressure, as in a
+hydrostatic core, and at constant volume if it keeps its volume. In words: the
+temperature after any amount is known at once, so only one number is sought,
+and seven Newton steps find it, to round-off for all air that a model step can
+leave behind.
+
+The saturation pressure is the Rankine–Kirchhoff curve, for water too. Only
+that curve agrees with constant heat capacities, and with any other the entropy
+of the air could fall.
+
+`condensing_mass` in `climt._core.cloud_physics` returns $x$.
+
+## Rain
+
+One raindrop falls at the speed at which drag balances its weight, and heat
+conduction and vapour diffusion limit how fast it evaporates (see [Falling
+precipitation on Earth and Titan](rain_earth_titan.qmd)). Finding that speed
+takes a root for each drop size, too slow for every cell and step. So climt
+solves the drops once per planet, sums them over a Marshall–Palmer spectrum
+[@marshall1948], and fits the sums by power laws of the rain content $\rho_r$
+and the density of the air $\rho$ (both in kg/m³):
+
+| | Earth, water | Titan, methane |
+|---|---|---|
+| fall speed (m/s) | $21.6\,\rho_r^{.19}\,\rho^{-.38}$ | $4.9\,\rho_r^{.10}\,\rho^{-.48}$ |
+| evaporation × $(F_k + F_d)$ / $(1 - H)$ | $4560\,\rho_r^{.68}\,\rho^{.16}$ | $3180\,\rho_r^{.68}\,\rho^{.16}$ |
+| share of the cloud swept up (1/s) | $4.0\,\rho_r^{.96}\,\rho^{-.37}$ | $.87\,\rho_r^{.87}\,\rho^{-.47}$ |
+| drops per volume and diameter at size 0 (1/m⁴) | $8\times10^6$ | $4.7\times10^5$ |
+
+$H$ is the relative humidity, and $F_k$ and $F_d$ are the resistances to heat
+and vapour, computed in every cell. The fits follow the sums within 15 % for
+rain of 0.1 to 100 kg m⁻² h⁻¹, from the ground up to about a third of its
+pressure. Outside that range rain falls too fast: 16 % at 300 kg m⁻² h⁻¹ on Earth.
+The drag law itself [@loftus2021] gives 1 to 6 % less than the speeds
+measured on Earth [@gunn1949].
+
+Cloud becomes rain in two ways. Rain sweeps up the cloud in its way, all of it.
+And cloud above 1 g per kg of air turns into rain by itself, at 10⁻³ per second
+[@klemp1978, Eq. 2.13a].
+
+`rain_rates` returns the three numbers. They are rates of the moment: a core
+that holds them over a step must not take more water than there is, and
+climt-fv sees to that.
+
+## In a column
+
+`BulkMicrophysics` is a `Stepper` that puts the two functions into climt's
+columns. It carries cloud water and rain from step to step, for the condensible
+of the planet that is loaded when it is built:
+
+```python
+from datetime import timedelta
+from sympl import register_tracer
+
+for name in ("cloud_liquid_water_mixing_ratio", "mass_fraction_of_liquid_precipitation_in_air"):
+    register_tracer(name, "kg/kg")              # before the boundary layer is built
+
+boundary_layer = climt.StableBoundaryLayer(surface_fluxes="external")
+clouds = climt.BulkMicrophysics()
+state = climt.get_default_state([boundary_layer, clouds], grid_state=climt.get_grid(nx=1, ny=1))
+state["air_temperature"].values[:] = 285.
+state["specific_humidity"].values[:] = 0.012    # more than the air can hold near the ground
+state["surface_upward_sensible_heat_flux"].values[:] = 10.
+state["surface_upward_latent_heat_flux"].values[:] = 100.
+for _ in range(10):
+    for component in (boundary_layer, clouds):
+        diagnostics, new = component(state, timedelta(minutes=10))
+        state.update(new)
+        state.update(diagnostics)
+cloud = state["cloud_liquid_water_mixing_ratio"].values.max()
+rain = state["precipitation_amount"].values.item()
+print(f"at most {1000 * cloud:.2f} g/kg of cloud, {rain:.2f} kg/m2 of rain in the last step")
+```
+
+Registered tracers are what a boundary layer or a dynamical core carries along.
+Without the first lines everything runs, but cloud and rain stay in their layer
+until they fall. A boundary layer that was built before a tracer was registered
+raises an error.
+
+A drop falls through many layers in one step: at 7 m/s, through 42 layers of
+100 m in 10 minutes. So the fall is implicit. Let $r$ be the rain in a layer at
+the end of the step (kg/m²), $A$ the rain it had and the rain that came in from
+above, $S$ what forms and $E$ what evaporates. Then
+
+$$
+r + \frac{\Delta t}{\Delta z}\, V\!\left(\frac{r}{\Delta z}\right) r = A + S - E .
+$$ {#eq-fall}
+
+In words: what leaves the layer falls at the speed of the rain that is still
+there at the end. The layers are solved from the top down, by
+[climt-fv](https://github.com/CliMT/climt-fv)'s `settle_column`. No step makes
+anything negative, but a long one lets some rain arrive too early and holds some
+back. This is a shower of 10 mm/h, supplied between 0.4 and 0.7 of the surface
+pressure, over air that is kept near 60 % humidity (kg/m²;
+`scripts/experiments/column_bulk_microphysics.py`):
+
+| step | Earth, 2 h: on the ground | evaporated | Titan, 12 h: on the ground | evaporated |
+|---|---|---|---|---|
+| 20 s (Titan 60 s) | 9.45 | 6.17 | 0.01 | 104.7 |
+| 300 s | 9.58 | 6.08 | 0.99 | 103.5 |
+| 600 s | 9.80 | 5.96 | 3.56 | 100.4 |
+| 1800 s | 10.66 | 5.44 | 9.97 | 92.7 |
+
+So steps of 10 minutes are within 4 % on Earth. On Titan rain falls for hours,
+and whether a little of it reaches the ground needs steps of a few minutes or
+less. If your forcing brings vapour in steps too, cool the air in the same call:
+vapour that is added alone warms the layer when it condenses, part of it stays
+behind until the next step. In such a shower on Earth, two hours in steps of 10
+minutes, 8 % less rain had reached the ground than in steps of 20 s.
+
+The heat that closes is that of climt's other column components,
+$\sum M (c_{pd} T + L_v q)$ with $M$ the mass of a layer. It does not change in
+a step, and the water changes by what reaches the ground, both to round-off.
+Against the complete budget of [the box](#in-climt-fvs-box), the amount that
+condenses differs by 1.4 % in the median layer for water and by 2 % for methane.
+
+A step of 30 levels takes 7 ms for one column and 58 ms for 2048 with NumPy,
+and 0.2 ms and 26 ms with JAX.
+
+What this component leaves out, and what that is worth on Earth:
+
+- **Ice.** Saturation is over the liquid at any temperature. Below freezing the
+  air then holds too much vapour, 12 % at 250 K and 53 % at 230 K against the
+  curve of climt's other schemes. So use it for warm cloud, or where nothing
+  freezes.
+- **A cloud fraction.** A layer is all cloud or none. That suits thin layers and
+  small areas. For the wide cells of a global model there is
+  `SundqvistCondensation`, and on Earth [`CloudSC`](cloudsc.qmd), which has ice too.
+- **The heat of the rain.** Rain arrives colder than the air at the ground. For
+  10 mm a day and 10 K that is 5 W/m², beside 290 W/m² of latent heat.
+- **The work of its weight.** Falling at a steady speed, rain warms the air by
+  friction: 3 W/m² for 10 mm a day over 3 km.
+- **Its momentum.** 10 mm a day out of a wind of 10 m/s is a stress of
+  0.001 N/m², a hundredth of a usual one.
+
+## What is a guess away from Earth
+
+- **The number of drops.** It was measured on Earth. climt assumes that drops
+  grow with the capillary length, so the number goes with that length to the
+  power −4.
+- **The merging of cloud**, both its rate and its threshold. They are Earth's
+  numbers, and already rough there.
+
+All three are keywords of `BulkMicrophysics` and fields of `RainParams`, so you can see how much a result hangs on
+them:
+
+```python
+from climt._core.cloud_physics import RainParams
+
+more_drops = box_cloud(RainParams(drops_per_length=5e6))
+late_rain = box_cloud(RainParams(threshold=3e-3))
+no_rain = box_cloud(rain=False)
+```
+
+## What it does not do
+
+- **Ice.** Condensate stays liquid at any temperature.
+- **Other planets.** Mars, the hot Jupiter and TRAPPIST-1e raise an error for
+  the viscosity of their air. Their profiles need
+  `dynamic_viscosity_of_dry_air`, `thermal_conductivity_of_dry_air` and
+  `diffusion_volume_of_dry_air`.
+- **Dissolved nitrogen.** Titan's drops are pure methane here. With the 23 % of
+  nitrogen that real ones hold, a drop of 6 mm falls about 6 % faster.
+
+## References
+
+::: {#refs}
+:::

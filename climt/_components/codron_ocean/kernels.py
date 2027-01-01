@@ -1,17 +1,26 @@
-"""Vectorised NumPy kernels for the Codron (2012) two-layer ocean.
+"""The Codron (2012) two-layer ocean: its mass fluxes and its step.
 
-These are the reference ("oracle") implementation. All arrays are in ocean
-(south-to-north) order, shape (nlat, nlon) for cells, (nlat+1, nlon) for
-meridional faces and (nlat, nlon) for zonal faces (face i between columns
-i and i+1). Closed faces are handled by multiplying by the open-face masks;
-no Python loops over cells.
+The physics is here: what mass the wind and the eddies move through each face,
+the mixing of unstable layers, and the order of the processes. climt-fv moves the
+heat with these fluxes (``layered_transport``) and diffuses it
+(``horizontal_diffusion``).
+
+One source serves NumPy and JAX; importing it does not load JAX. All arrays are
+in ocean (south-to-north) order, shape (nlat, nlon) for cells, (nlat+1, nlon)
+for meridional faces and (nlat, nlon) for zonal faces (face i between columns
+i-1 and i). A coast is a closed face, where the masks ``open_m`` and ``open_z``
+set the fluxes to 0.
 """
+import functools
+import math
 from typing import NamedTuple, Optional
 
 import numpy as np
+from climt_fv import horizontal_diffusion, layered_transport
 from sympl import get_constant
 
 from ..._core.atmospheric_properties import get_active_condensible
+from ..._core.jax_support import array_namespace
 
 #: Fields that default (None) to climt's constant registry: {field: (name, units)}.
 REGISTRY_DEFAULTS = {
@@ -65,45 +74,55 @@ class OceanParameters(_OceanParameterFields):
         return self._replace(**missing) if missing else self
 
 
-_SWITCH_FIELDS = ("ekman", "sverdrup", "gent_mcwilliams", "diffusion",
-                  "convective_adjustment", "substep_seconds")
+class OceanSwitches(NamedTuple):
+    """Static (hashable) part of ``OceanParameters``: Python control flow only."""
+    ekman: bool
+    sverdrup: bool
+    gent_mcwilliams: bool
+    diffusion: bool
+    convective_adjustment: bool
+    substep_seconds: float
 
 
-# --- face-value reconstruction: the seam for future schemes ---------------
-
-def face_value_centred(t_south, t_north):
-    """Centred face value between two adjacent cells."""
-    return 0.5 * (t_south + t_north)
-
-
-def face_value_upstream(t_from, t_to, mass_flux):
-    """Upstream face value; positive ``mass_flux`` runs from ``t_from`` to ``t_to``."""
-    return np.where(mass_flux >= 0, t_from, t_to)
+OceanNumbers = NamedTuple("OceanNumbers", [
+    (name, float) for name in OceanParameters._fields if name not in OceanSwitches._fields])
+OceanNumbers.__doc__ = ("Traced part of ``OceanParameters``: floats or JAX scalars, "
+                        "so gradients with respect to them exist.")
 
 
-# --- helpers ----------------------------------------------------------------
-
-def _safe_f(f, eps):
-    sign = np.where(f >= 0, 1.0, -1.0)
-    return sign * np.maximum(np.abs(f), eps / 100.0)
-
-
-def _weight(f, eps, sverdrup):
-    if sverdrup:
-        return np.exp(-(f / eps) ** 2)
-    return eps**2 / (f**2 + eps**2)
+def split_parameters(params):
+    """Split ``OceanParameters`` into (static ``OceanSwitches``, traced ``OceanNumbers``)."""
+    return tuple(part(*(getattr(params, name) for name in part._fields))
+                 for part in (OceanSwitches, OceanNumbers))
 
 
-def _pad_poles(interior):
-    """Put interior meridional-face values (nlat-1, nlon) between zero polar faces."""
-    zero = np.zeros_like(interior[:1])
-    return np.concatenate([zero, interior, zero], axis=0)
+def join_parameters(switches, numbers):
+    """The ``OceanParameters`` that ``split_parameters`` split."""
+    return OceanParameters(**switches._asdict(), **numbers._asdict())
 
 
 # --- mass fluxes ------------------------------------------------------------
 
+def _safe_f(f, eps, xp):
+    sign = xp.where(f >= 0, 1.0, -1.0)
+    return sign * xp.maximum(xp.abs(f), eps / 100.0)
+
+
+def _weight(f, eps, sverdrup, xp):
+    if sverdrup:
+        return xp.exp(-(f / eps) ** 2)
+    return eps**2 / (f**2 + eps**2)
+
+
+def _pad_poles(interior, xp):
+    """Put interior meridional-face values (nlat-1, nlon) between zero polar faces."""
+    zero = xp.zeros((1, interior.shape[1]))
+    return xp.concatenate([zero, interior, zero], axis=0)
+
+
 def wind_mass_fluxes(tau_x, tau_y, grid, params):
-    """Ekman (+ Sverdrup) surface-layer mass fluxes, kg m^-1 s^-1."""
+    """Ekman (+ Sverdrup) surface-layer mass fluxes, kg m^-1 s^-1: (northward, eastward)."""
+    xp = array_namespace(tau_x, tau_y)
     eps = params.ekman_friction
     sv = bool(params.sverdrup)
 
@@ -113,192 +132,192 @@ def wind_mass_fluxes(tau_x, tau_y, grid, params):
     tx = (a_s * tx_s + a_n * tx_n) / (a_s + a_n)
     ty = (a_s * tau_y[:-1] + a_n * tau_y[1:]) / (a_s + a_n)
     f = grid.f_m[1:-1, None]
-    w = _weight(f, eps, sv)
-    m = (1 - w) * (-tx / _safe_f(f, eps)) + w * ty / eps
+    w = _weight(f, eps, sv, xp)
+    m = (1 - w) * (-tx / _safe_f(f, eps, xp)) + w * ty / eps
     if sv:
         dtx_dy = (tx_n - tx_s) / grid.dy_m[1:-1, None]
         m = m - w * dtx_dy / grid.beta_m[1:-1, None]
-    m_merid = _pad_poles(m) * grid.open_m
+    m_merid = _pad_poles(m, xp) * grid.open_m
 
-    # zonal (face i between columns i and i+1), f at the row latitude
-    txz = 0.5 * (tau_x + np.roll(tau_x, -1, axis=1))
-    tyz = 0.5 * (tau_y + np.roll(tau_y, -1, axis=1))
+    # zonal, f at the row latitude
+    txz = 0.5 * (tau_x + xp.roll(tau_x, 1, axis=1))
+    tyz = 0.5 * (tau_y + xp.roll(tau_y, 1, axis=1))
     fc = grid.f_c[:, None]
-    wz = _weight(fc, eps, sv)
-    m_zonal = ((1 - wz) * tyz / _safe_f(fc, eps) + wz * txz / eps) * grid.open_z
+    wz = _weight(fc, eps, sv, xp)
+    m_zonal = ((1 - wz) * tyz / _safe_f(fc, eps, xp) + wz * txz / eps) * grid.open_z
     return m_merid, m_zonal
 
 
 def gm_mass_flux(ts, td, grid, params):
     """Gent-McWilliams surface-layer meridional mass flux, kg m^-1 s^-1."""
+    xp = array_namespace(ts, td)
     tbar = 0.5 * (ts + td)
     dz = ts - td
-    dzt = np.maximum(0.5 * (dz[:-1] + dz[1:]), params.gm_minimum_stratification)
+    dzt = xp.maximum(0.5 * (dz[:-1] + dz[1:]), params.gm_minimum_stratification)
     slope = ((tbar[1:] - tbar[:-1]) / grid.dy_m[1:-1, None]
              * params.gm_vertical_scale / dzt)
-    slope = np.clip(slope, -params.gm_max_slope, params.gm_max_slope)
+    slope = xp.clip(slope, -params.gm_max_slope, params.gm_max_slope)
     m = -params.sea_water_density * params.gm_diffusivity * slope
-    return _pad_poles(m) * grid.open_m
+    return _pad_poles(m, xp) * grid.open_m
 
 
-# --- heat fluxes and tendencies -----------------------------------------------
+def mass_fluxes(ts, td, wind, grid, params):
+    """The mass through whole faces, kg s^-1: ``(flux_x, flux_y)``, both (process, layer, ...).
 
-def _horizontal(ts, td, m_merid, m_zonal, grid):
-    """Net inflow of H1, H2 (K kg s^-1) and outward surface mass flux W (kg s^-1)."""
-    ml = m_merid * grid.len_m[:, None]                    # (nlat+1, nlon)
-    h1_m = _pad_poles(ml[1:-1] * face_value_centred(ts[:-1], ts[1:]))
-    h2_m = _pad_poles(-ml[1:-1] * face_value_centred(td[:-1], td[1:]))
-
-    mz = m_zonal * grid.len_z[:, None]                     # (nlat, nlon)
-    ts_e, td_e = np.roll(ts, -1, axis=1), np.roll(td, -1, axis=1)
-    h1_z = mz * face_value_upstream(ts, ts_e, m_zonal)
-    # deep flow is -M_z: its upstream cell is east when M_z >= 0 (spec tie rule)
-    h2_z = -mz * face_value_upstream(td_e, td, m_zonal)
-
-    in1 = (h1_m[:-1] - h1_m[1:]) + (np.roll(h1_z, 1, axis=1) - h1_z)
-    in2 = (h2_m[:-1] - h2_m[1:]) + (np.roll(h2_z, 1, axis=1) - h2_z)
-    w = (ml[1:] - ml[:-1]) + (mz - np.roll(mz, 1, axis=1))
-    return in1, in2, w
-
-
-def transport_tendencies(ts, td, tau_x, tau_y, grid, params):
-    """Ekman and GM tendencies (K s^-1) and upward mass flux (kg m^-2 s^-1)."""
-    zeros = np.zeros_like(ts)
-    if params.ekman:
-        m_m, m_z = wind_mass_fluxes(tau_x, tau_y, grid, params)
-        ek1, ek2, w_ek = _horizontal(ts, td, m_m, m_z, grid)
-    else:
-        ek1 = ek2 = w_ek = zeros
-    if params.gent_mcwilliams:
-        m_gm = gm_mass_flux(ts, td, grid, params)
-        gm1, gm2, w_gm = _horizontal(ts, td, m_gm, np.zeros_like(ts), grid)
-    else:
-        gm1 = gm2 = w_gm = zeros
-
-    t_hat = np.where(w_ek + w_gm > 0, td, ts)
-    rho = params.sea_water_density
-    c1 = grid.sea / (grid.area * rho * params.mixed_layer_depth)
-    c2 = grid.sea / (grid.area * rho * params.deep_layer_depth)
-
-    def pair(in1, in2, w):
-        return (in1 + w * t_hat) * c1, (in2 - w * t_hat) * c2
-
-    return {
-        "ekman": pair(ek1, ek2, w_ek),
-        "gent_mcwilliams": pair(gm1, gm2, w_gm),
-        "upward_mass_flux": (w_ek + w_gm) / grid.area * grid.sea,
-    }
-
-
-# --- diffusion, convection and the full step ---------------------------------
-
-def _effective_diffusivity(params):
-    return (params.horizontal_diffusivity * params.diffusivity_reference_depth
-            / (params.mixed_layer_depth + params.deep_layer_depth))
-
-
-def max_stable_substep(grid, params):
-    """Largest explicit diffusion sub-step (s) that keeps the update positive.
-
-    min over sea cells of A / (D_eff * sum over open faces of length/spacing);
-    +inf when no sea cell has an open face.
+    Process 0 is the wind's and process 1 Gent-McWilliams'; one that is switched
+    off is zero. ``wind`` is what ``wind_mass_fluxes`` returns, or None without
+    ``params.ekman``. The deep layer returns what the mixed layer moves.
     """
-    d_eff = _effective_diffusivity(params)
-    g_m = (grid.len_m / grid.dy_m)[:, None] * grid.open_m        # (nlat+1, nlon)
-    g_z = (grid.len_z / grid.dx_z)[:, None] * grid.open_z        # (nlat, nlon)
-    total = g_m[:-1] + g_m[1:] + g_z + np.roll(g_z, 1, axis=1)
-    active = (grid.sea > 0) & (total > 0)
-    if not np.any(active):
-        return float("inf")
-    return float(np.min(grid.area[active] / (d_eff * total[active])))
+    xp = array_namespace(ts, td)
+    east, north = xp.zeros_like(ts), xp.zeros((ts.shape[0] + 1, ts.shape[1]))
+    wind_north, wind_east = (north, east) if wind is None else wind
+    eddies_north = gm_mass_flux(ts, td, grid, params) if params.gent_mcwilliams else north
+    flux_x = xp.stack([wind_east, east])[:, None] * grid.len_z[:, None]
+    flux_y = xp.stack([wind_north, eddies_north])[:, None] * grid.len_m[:, None]
+    return xp.concatenate([flux_x, -flux_x], axis=1), xp.concatenate([flux_y, -flux_y], axis=1)
 
 
-def diffusion_tendencies(ts, td, grid, params):
-    """Horizontal diffusion tendencies (K s^-1) of each layer, closed faces masked."""
-    d_eff = _effective_diffusivity(params)
-    coef_m = (d_eff * grid.len_m[1:-1] / grid.dy_m[1:-1])[:, None] * grid.open_m[1:-1]
-    coef_z = (d_eff * grid.len_z / grid.dx_z)[:, None] * grid.open_z
+# --- what climt-fv makes of them ----------------------------------------------
 
-    def one(t):
-        # northward flux through interior meridional faces, eastward through zonal
-        f_m = _pad_poles(-coef_m * (t[1:] - t[:-1]))
-        f_z = -coef_z * (np.roll(t, -1, axis=1) - t)
-        inflow = (f_m[:-1] - f_m[1:]) + (np.roll(f_z, 1, axis=1) - f_z)
-        return inflow / grid.area * grid.sea
+def _depths(params, xp):
+    return xp.asarray([params.mixed_layer_depth, params.deep_layer_depth])[:, None, None]
 
-    return one(ts), one(td)
 
+def transport_rates(q, wind, grid, params):
+    """Tendencies (K s^-1) of the layers' temperatures ``q`` and the upward mass flux (kg m^-2 s^-1).
+
+    ``q`` is (layer, nlat, nlon), the mixed layer first. The tendencies are
+    (process, layer, nlat, nlon), with the processes of ``mass_fluxes``.
+    """
+    xp = array_namespace(q)
+    moved = layered_transport(q, *mass_fluxes(q[0], q[1], wind, grid, params))
+    per_mass = grid.sea / (grid.area * params.sea_water_density * _depths(params, xp))
+    return moved.inflow * per_mass, moved.upward[:, 0].sum(axis=0) / grid.area * grid.sea
+
+
+def conductances(grid, params):
+    """Diffusivity times length over distance (m^2 s^-1) of the zonal and the meridional faces, 0 at coasts."""
+    diffusivity = (params.horizontal_diffusivity * params.diffusivity_reference_depth
+                   / (params.mixed_layer_depth + params.deep_layer_depth))
+    # The polar faces are closed. With a row on the pole their length and distance are both 0.
+    meridional = (diffusivity * grid.len_m[1:-1] / grid.dy_m[1:-1])[:, None] * grid.open_m[1:-1]
+    return ((diffusivity * grid.len_z / grid.dx_z)[:, None] * grid.open_z,
+            _pad_poles(meridional, array_namespace(meridional)))
+
+
+def diffusion_rates(q, faces, grid):
+    """Tendencies (K s^-1) of the layers' temperatures ``q`` from horizontal diffusion.
+
+    ``faces`` is what ``conductances`` returns.
+    """
+    return horizontal_diffusion(q, *faces) / grid.area * grid.sea
+
+
+# --- convection and the full step ---------------------------------------------
 
 def convective_adjustment(ts, td, sea, params):
     """Mix the two layers wherever Td > Ts on sea cells, conserving heat."""
+    xp = array_namespace(ts, td)
     hs, hd = params.mixed_layer_depth, params.deep_layer_depth
     unstable = (td > ts) & (sea > 0)
     mix = (hs * ts + hd * td) / (hs + hd)
-    return np.where(unstable, mix, ts), np.where(unstable, mix, td)
+    return xp.where(unstable, mix, ts), xp.where(unstable, mix, td)
 
 
 def ocean_step(ts, td, forcing, grid, params, dt):
-    """Advance (Ts, Td) by one coupling interval ``dt``; returns (ts, td, diagnostics)."""
-    ts0 = np.array(ts, dtype=float, copy=True)
-    td0 = np.array(td, dtype=float, copy=True)
+    """Advance (Ts, Td) by one coupling interval ``dt``; returns (ts, td, diagnostics).
+
+    With a JAX array among the arguments the step is compiled: the switches of
+    ``params`` and ``dt`` are static (each new pair compiles once), its numbers
+    are traced.
+    """
+    xp = array_namespace(ts, td, *forcing.values(), *params)
+    ts, td = xp.asarray(ts, dtype=float), xp.asarray(td, dtype=float)
+    forcing = {name: xp.asarray(value, dtype=float) for name, value in forcing.items()}
+    if xp is np:
+        return _step(ts, td, forcing, grid, params, dt)
+    switches, numbers = split_parameters(params)
+    # ``flipped`` is for the host; None keeps it out of the trace.
+    return compiled_step()(ts, td, forcing, grid._replace(flipped=None), numbers, switches, float(dt))
+
+
+@functools.lru_cache(maxsize=None)
+def compiled_step():
+    """The jitted step. It is built on first use, so that importing this module does not load JAX."""
+    import jax
+
+    def step(ts, td, forcing, grid, numbers, switches, dt):
+        return _step(ts, td, forcing, grid, join_parameters(switches, numbers), dt)
+
+    return jax.jit(step, static_argnames=("switches", "dt"))
+
+
+def _repeat(n, body, carry, xp):
+    """``body`` applied ``n`` times to ``carry``."""
+    if xp is np:
+        for _ in range(n):
+            carry = body(carry)
+        return carry
+    import jax
+    return jax.lax.fori_loop(0, n, lambda _, carry: body(carry), carry)
+
+
+def _step(ts0, td0, forcing, grid, params, dt):
+    xp = array_namespace(ts0, td0, *forcing.values(), *params)
     # Closed faces are masked by multiplying with 0, and 0 * NaN = NaN: zero
     # every input on non-sea cells so non-finite land values cannot leak.
     sea_cell = grid.sea > 0
-    ts = np.where(sea_cell, ts0, 0.0)
-    td = np.where(sea_cell, td0, 0.0)
-    tau_x = np.where(sea_cell, np.asarray(forcing["tau_x"], dtype=float), 0.0)
-    tau_y = np.where(sea_cell, np.asarray(forcing["tau_y"], dtype=float), 0.0)
-    heat_flux = np.where(sea_cell,
-                         np.asarray(forcing["net_downward_heat_flux"], dtype=float), 0.0)
-    has_q = "prescribed_heat_convergence" in forcing
-    if has_q:
-        prescribed = np.where(
-            sea_cell, np.asarray(forcing["prescribed_heat_convergence"], dtype=float), 0.0)
-    ts_start = ts
+
+    def on_sea(x):
+        return xp.where(sea_cell, x, 0.0)
+
+    start = on_sea(xp.stack([ts0, td0]))
+    heat_flux = on_sea(forcing["net_downward_heat_flux"])
     rho, c = params.sea_water_density, params.sea_water_heat_capacity
     hs, hd = params.mixed_layer_depth, params.deep_layer_depth
 
-    n = max(int(np.ceil(dt / params.substep_seconds)), 1)
+    n = max(int(math.ceil(dt / params.substep_seconds)), 1)
     sub = dt / n
-    acc = {k: np.zeros_like(ts) for k in
-           ("ekman", "gent_mcwilliams", "diffusion", "upward_mass_flux")}
-    transport = params.ekman or params.gent_mcwilliams
-    for _ in range(n):
-        if transport:
-            out = transport_tendencies(ts, td, tau_x, tau_y, grid, params)
-            for key in ("ekman", "gent_mcwilliams"):
-                dts, dtd = out[key]
-                ts = ts + sub * dts
-                td = td + sub * dtd
-                acc[key] += hs * dts + hd * dtd
-            acc["upward_mass_flux"] += out["upward_mass_flux"]
-        if params.diffusion:
-            dts, dtd = diffusion_tendencies(ts, td, grid, params)
-            ts = ts + sub * dts
-            td = td + sub * dtd
-            acc["diffusion"] += hs * dts + hd * dtd
+    # Neither the stress nor the diffusivity changes within the step.
+    wind = (wind_mass_fluxes(on_sea(forcing["tau_x"]), on_sea(forcing["tau_y"]), grid, params)
+            if params.ekman else None)
+    faces = conductances(grid, params)
 
-    surface = heat_flux + prescribed if has_q else heat_flux
+    def substep(carry):
+        q, ekman, eddies, diffusion, upward = carry
+
+        def apply(q, rates, total):
+            return q + sub * rates, total + (hs * rates[0] + hd * rates[1])
+
+        if params.ekman or params.gent_mcwilliams:
+            rates, rising = transport_rates(q, wind, grid, params)
+            q, ekman = apply(q, rates[0], ekman)
+            q, eddies = apply(q, rates[1], eddies)
+            upward = upward + rising
+        if params.diffusion:
+            q, diffusion = apply(q, diffusion_rates(q, faces, grid), diffusion)
+        return q, ekman, eddies, diffusion, upward
+
+    zeros = xp.zeros_like(heat_flux)
+    (ts, td), ekman, eddies, diffusion, upward = _repeat(n, substep, (start, zeros, zeros, zeros, zeros), xp)
+
+    surface = heat_flux
+    if "prescribed_heat_convergence" in forcing:
+        surface = surface + on_sea(forcing["prescribed_heat_convergence"])
     ts = ts + grid.sea * dt * surface / (rho * c * hs)
     if params.convective_adjustment:
         ts, td = convective_adjustment(ts, td, grid.sea, params)
 
     # Everything that changed the mixed layer except the surface flux.
-    mixed_layer = np.where(sea_cell, rho * c * hs * (ts - ts_start) / dt - heat_flux, 0.0)
-    t_min = params.minimum_temperature
-    deficit_s = np.where(sea_cell, np.maximum(t_min - ts, 0.0), 0.0)
-    deficit_d = np.where(sea_cell, np.maximum(t_min - td, 0.0), 0.0)
+    mixed_layer = on_sea(rho * c * hs * (ts - start[0]) / dt - heat_flux)
+    deficit_s = on_sea(xp.maximum(params.minimum_temperature - ts, 0.0))
+    deficit_d = on_sea(xp.maximum(params.minimum_temperature - td, 0.0))
     floor = rho * c * (hs * deficit_s + hd * deficit_d) / dt
-    ts = ts + deficit_s
-    td = td + deficit_d
 
-    land = grid.sea == 0
-    ts = np.where(land, ts0, ts)
-    td = np.where(land, td0, td)
-
-    diagnostics = {k: rho * c * acc[k] / n
-                   for k in ("ekman", "gent_mcwilliams", "diffusion")}
-    diagnostics["upward_mass_flux"] = acc["upward_mass_flux"] / n
-    diagnostics["mixed_layer"] = mixed_layer
-    diagnostics["floor"] = floor
-    return ts, td, diagnostics
+    diagnostics = {"ekman": rho * c * ekman / n,
+                   "gent_mcwilliams": rho * c * eddies / n,
+                   "diffusion": rho * c * diffusion / n,
+                   "upward_mass_flux": upward / n,
+                   "mixed_layer": mixed_layer,
+                   "floor": floor}
+    return xp.where(sea_cell, ts + deficit_s, ts0), xp.where(sea_cell, td + deficit_d, td0), diagnostics

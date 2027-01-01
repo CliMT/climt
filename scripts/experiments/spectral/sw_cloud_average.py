@@ -64,10 +64,10 @@ def main():
     W = R if a.weight_case == a.case else restrict(S.Reference(a.weight_case))
     p, pw = (np.asarray(x.c["p_mid"])[::-1] for x in (R, W))
     tau_w = W.tau()
-    mono, _ = C.monochromatic(R.nu, S.L.REPO / "climt/_data/cork/cloud_optics/earth_sw_cloud_optics.npz")
+    mono, _ = C.monochromatic(R.nu, S.L.REPO / "climt/_data/cork/cloud_optics/earth_default_cloud_optics.npz")
     small = C.R_LIQUID
     C.R_LIQUID = 6e-6
-    mono6, _ = C.monochromatic(R.nu, S.L.REPO / "climt/_data/cork/cloud_optics/earth_sw_cloud_optics.npz")
+    mono6, _ = C.monochromatic(R.nu, S.L.REPO / "climt/_data/cork/cloud_optics/earth_default_cloud_optics.npz")
     C.R_LIQUID = small
     optics = {"liquid 12um": mono["liquid"], "liquid 6um": mono6["liquid"], "ice": mono["ice"]}
     print(f"{a.case}, vapour weight from {a.weight_case}; band {LOW:g}-{HIGH:g} cm^-1, errors in W m^-2")

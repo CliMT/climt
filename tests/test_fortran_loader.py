@@ -6,6 +6,7 @@ import pytest
 from climt._core import fortran
 from climt._core.fortran import EXPECTED_INTERFACE_VERSION
 
+ALL_MODULES = fortran.MODULES + fortran.OPTIONAL_MODULES
 ABI_MESSAGE = "numpy.core.multiarray failed to import"
 
 
@@ -20,7 +21,7 @@ def isolated(monkeypatch):
     fortran._reset_cache()
 
 
-def install_fake(monkeypatch, tmp_path, interface=fortran.EXPECTED_INTERFACE_VERSION, present=fortran.MODULES, failing=(), wrappers_only=()):
+def install_fake(monkeypatch, tmp_path, interface=fortran.EXPECTED_INTERFACE_VERSION, present=ALL_MODULES, failing=(), wrappers_only=()):
     """A fake climt_fortran package on sys.path. Each module in ``present`` or
     ``failing`` gets a wrapper ``<name>.py`` and a stand-in ``<name>_cffi.py``
     for its compiled module; ``wrappers_only`` modules get the wrapper only."""
@@ -44,7 +45,7 @@ def test_missing(monkeypatch):
     status = fortran.fortran_status()
     assert status["state"] == "missing" and status["installed"] is False
     assert status["version"] is None and status["interface_version"] is None
-    assert status["modules"] == {name: False for name in fortran.MODULES}
+    assert status["modules"] == {name: False for name in ALL_MODULES}
     assert fortran.load_extension("_rrtmg_lw") is None
     message = str(fortran.unavailable_error("RRTMGLongwave", "CorkLongwaveRadiation"))
     assert "RRTMGLongwave" in message and "pip install climt-fortran" in message
@@ -57,12 +58,45 @@ def test_available(monkeypatch, tmp_path):
     assert status == {
         "state": "available", "installed": True, "version": "9.9.9",
         "interface_version": EXPECTED_INTERFACE_VERSION, "detail": "",
-        "modules": {name: True for name in fortran.MODULES},
+        "modules": {name: True for name in ALL_MODULES},
     }
     assert fortran.load_extension("_emanuel_convection").LOADED is True
+    assert fortran.load_extension("_ysu").LOADED is True
 
 
-@pytest.mark.parametrize("wrappers_only", [(), fortran.MODULES])
+def test_a_companion_without_ysu_is_available(monkeypatch, tmp_path):
+    # climt-fortran 2.0.0 has interface version 2 and no _ysu.
+    install_fake(monkeypatch, tmp_path, present=fortran.MODULES)
+    status = fortran.fortran_status()
+    assert status["state"] == "available" and status["detail"] == ""
+    assert status["modules"] == {name: name != "_ysu" for name in ALL_MODULES}
+    assert fortran.load_extension("_ysu") is None
+    for name in fortran.MODULES:
+        assert fortran.load_extension(name).LOADED is True
+    message = str(fortran.unavailable_error("YSUBoundaryLayerFortran"))
+    assert "9.9.9" in message and "pip install -U climt-fortran" in message
+    assert "failed to load" not in message
+
+
+def test_an_optional_module_that_fails_to_import_is_only_reported(monkeypatch, tmp_path):
+    install_fake(monkeypatch, tmp_path, present=fortran.MODULES, failing=("_ysu",))
+    status = fortran.fortran_status()
+    assert status["state"] == "available"
+    assert "_ysu" in status["detail"] and ABI_MESSAGE in status["detail"]
+    assert status["modules"] == {name: name != "_ysu" for name in ALL_MODULES}
+    assert fortran.load_extension("_ysu") is None
+    assert fortran.load_extension("_rrtmg_lw").LOADED is True
+    message = str(fortran.unavailable_error("YSUBoundaryLayerFortran"))
+    assert ABI_MESSAGE in message and "pip install --force-reinstall climt-fortran" in message
+
+
+def test_an_optional_module_does_not_stand_in_for_the_others(monkeypatch, tmp_path):
+    install_fake(monkeypatch, tmp_path, present=("_ysu",))
+    status = fortran.fortran_status()
+    assert status["state"] == "broken" and "_rrtmg_lw" in status["detail"]
+
+
+@pytest.mark.parametrize("wrappers_only", [(), ALL_MODULES])
 def test_stub(monkeypatch, tmp_path, wrappers_only):
     # A stub of climt-fortran 2 ships the Python wrappers without their
     # compiled _cffi modules: still a stub, not broken.
@@ -190,7 +224,7 @@ def test_extensions_come_only_from_the_imported_package(monkeypatch, tmp_path):
     install_fake(monkeypatch, package_root, present=("_emanuel_convection",))
     status = fortran.fortran_status()
     assert status["state"] == "broken"
-    assert status["modules"] == {name: name == "_emanuel_convection" for name in fortran.MODULES}
+    assert status["modules"] == {name: name == "_emanuel_convection" for name in ALL_MODULES}
 
 
 def test_ported_modules_are_not_loaded():

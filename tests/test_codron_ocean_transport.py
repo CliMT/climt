@@ -4,7 +4,7 @@ from sympl import get_constant
 
 from climt._components.codron_ocean.geometry import build_ocean_grid
 from climt._components.codron_ocean.kernels import (
-    OceanParameters, wind_mass_fluxes, gm_mass_flux, transport_tendencies)
+    OceanParameters, wind_mass_fluxes, gm_mass_flux, mass_fluxes, transport_rates)
 
 A = get_constant("planetary_radius", "m")
 OMEGA = get_constant("planetary_rotation_rate", "s^-1")
@@ -28,6 +28,12 @@ def _phi(grid):
 def _default_temps(grid):
     ts = 300 - 30 * np.sin(_phi(grid))**2
     return ts, ts - 5
+
+
+def transport_tendencies(ts, td, tau_x, tau_y, grid, params):
+    """``transport_rates`` by name: the (mixed-layer, deep-layer) tendencies of each process, and the upward flux."""
+    rates, upward = transport_rates(np.stack([ts, td]), wind_mass_fluxes(tau_x, tau_y, grid, params), grid, params)
+    return {"ekman": tuple(rates[0]), "gent_mcwilliams": tuple(rates[1]), "upward_mass_flux": upward}
 
 
 def _all_tendencies(out):
@@ -208,3 +214,27 @@ def test_meridional_flux_uses_area_weighted_stress_and_curl_term():
         expected = ((1 - w) * (-txb / fs) + w * tyb / eps
                     - w * (tx[k, i] - tx[k - 1, i]) / (grid.dy_m[k] * grid.beta_m[k]))
         np.testing.assert_allclose(m_m[k, i], expected, rtol=1e-12)
+
+
+def test_mass_fluxes_go_through_whole_faces_and_return_in_the_deep_layer():
+    grid = _grid(land=True)
+    rng = np.random.default_rng(4)
+    ts, td = _default_temps(grid)
+    north, east = wind_mass_fluxes(*(0.1 * rng.standard_normal((2, *ts.shape))), grid, P)
+    flux_x, flux_y = mass_fluxes(ts, td, (north, east), grid, P)
+    assert flux_x.shape == (2, 2, 16, 32) and flux_y.shape == (2, 2, 17, 32)
+    np.testing.assert_array_equal(flux_x[0, 0], east * grid.len_z[:, None])
+    np.testing.assert_array_equal(flux_y[0, 0], north * grid.len_m[:, None])
+    np.testing.assert_array_equal(flux_y[1, 0], gm_mass_flux(ts, td, grid, P) * grid.len_m[:, None])
+    assert not flux_x[1].any()
+    for flux in (flux_x, flux_y):
+        np.testing.assert_array_equal(flux[:, 1], -flux[:, 0])
+
+
+def test_a_process_that_is_off_moves_no_mass():
+    grid = _grid()
+    ts, td = _default_temps(grid)
+    wind = (np.ones((17, 32)), np.ones((16, 32)))
+    flux_x, flux_y = mass_fluxes(ts, td, None, grid, P)
+    assert not flux_x.any() and not flux_y[0].any() and flux_y[1].any()
+    assert not mass_fluxes(ts, td, wind, grid, P._replace(gent_mcwilliams=False))[1][1].any()

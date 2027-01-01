@@ -17,7 +17,7 @@ mtckd_self_k`` / ``mtckd_foreign_k``) and the recipe's CIA pairs
 VMR in the layer (its self-broadening fraction), q_g = x_g M_g / M_mix its mass
 fraction (``kappa.mass_fractions``; the background fills the rest). H2O's VMR
 comes from the column's specific humidity by CORK's own conversion,
-x = q / (q + (1 − q) M_H2O / 28.97), and CO2's from the column where the
+x = q / (q + (1 − q) M_H2O / M_dry) with the planet's M_dry (28.97 on Earth), and CO2's from the column where the
 recipe has a CO2 axis; every other absorber is at its ``composition`` VMR.
 ``--selftest`` checks that one layer's κ equals ``kappa_grid`` on a 1×1 grid.
 
@@ -66,7 +66,7 @@ from scripts.spectral.cork.build import line_settings  # noqa: E402
 from scripts.spectral.cork.cia import cia_kappa_on_grid  # noqa: E402
 from scripts.spectral.data import continua, lbl  # noqa: E402
 from scripts.spectral.data import lines as lines_mod  # noqa: E402
-from scripts.spectral.data.kappa import kappa_grid, mass_fractions, MOLAR_MASS_G  # noqa: E402
+from scripts.spectral.data.kappa import kappa_grid, mass_fractions, wing_step, MOLAR_MASS_G  # noqa: E402
 
 NU_MIN, NU_MAX, DNU = 10.0, 3250.0, 0.1
 D_CORK = 1.66
@@ -74,7 +74,7 @@ OUT = REPO / "debug_data" / "spectral" / "task10"
 RECIPES = REPO / "scripts" / "spectral" / "recipes" / "cork"
 # linepyline's physical constants (phys.py), so the Planck function is the old reference's.
 H_PL, C_PL, K_PL = 6.626075540e-34, 2.99792458e8, 1.38065812e-23
-M_H2O_CORK = 18.015   # climt/_components/cork/common.py MOLAR_MASS["h2o"]
+from climt._components.cork.common import molar_mass_ratio  # noqa: E402
 
 
 def planck(nu_cm1, T):
@@ -116,7 +116,7 @@ def h2o_vmr(q, conversion, recipe, co2):
     """H2O mole fraction from specific humidity."""
     q = np.asarray(q, float)
     if conversion == "cork":
-        return q / np.maximum(q + (1.0 - q) * M_H2O_CORK / 28.970, 1e-30)
+        return q / np.maximum(q + (1.0 - q) * molar_mass_ratio("h2o"), 1e-30)
     # linepyline get_number_fraction_from_specific_humidity with the other
     # absorbers at their VMR and the background filling the rest.
     m_b = MOLAR_MASS_G[recipe.background_gas] if recipe.background_gas else 0.0
@@ -181,7 +181,8 @@ class LayerKappa:
             return np.zeros(self.n)
         adj = self.adjust(ll, T, p, f)
         k = lbl.absorption(self.nu0, self.dnu, self.n, adj, s.cutoff_cm1,
-                           chi_factor=s.chi_factor, subtract_cutoff=s.subtract_cutoff, T=T)
+                           chi_factor=s.chi_factor, subtract_cutoff=s.subtract_cutoff, T=T,
+                           coarse_factor=wing_step(self.dnu))
         return np.maximum(k, 0.0, out=k)
 
     def __call__(self, T, p, vmr):

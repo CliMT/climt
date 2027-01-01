@@ -14,6 +14,10 @@ Computes ``surface_drag_coefficient_for_momentum_in_air`` (``C_Dm``) and
 model level and surface fields, using per-cell ``surface_roughness_length``
 and stability factor 1.0 over ``"sea"`` and ``"sea_ice"`` else 0.01.
 
+The bulk Richardson number is limited to ``0.25 / (1.0004 eps)``, with ``eps``
+the stability factor (BEST Eq. 6.6): in more stable air both coefficients keep
+the small values they have there.
+
 The lowest-level height is ``z1 = max((R_d T1 / g) ln(ps / p1), 2 m)``, and
 the lowest-level wind speed is floored at ``minimum_wind_speed``.
 

@@ -79,7 +79,8 @@ for _planet in ("trappist1e_hab1", "trappist1e_hab2", "mars"):
 # Tables the old drivers could not build (minor gases, ln k, a split g range):
 # shipped table -> recipe stem. RELEASE_TABLES are downloaded, not in SHIPPED.
 NEW_ENGINE = {"earth_lw": "earth_lw", "earth_high_res_lw": "earth_high_res_lw",
-              "earth_low_res_lw": "earth_low_res_lw", "earth_sw": "earth_sw"}
+              "earth_low_res_lw": "earth_low_res_lw", "earth_sw": "earth_sw",
+              "earth_low_res_sw": "earth_low_res_sw"}
 STEMS = {**{table: case[0] for table, case in CASES.items()}, **NEW_ENGINE}
 # Recipes kept with no shipped table: earth_hifi_lw built earth_low_res_lw until 23 Dec
 # 2026; the tour's spectrum table and the old-driver comparison above still read it.
@@ -560,6 +561,7 @@ def test_build_records_data_provenance(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(hitran, "fetch_lines", _REAL_FETCH)
     monkeypatch.setenv("CLIMT_HITRAN_DIR", str(tmp_path / "cache"))
+    monkeypatch.delenv("CLIMT_HITRAN_OFFLINE", raising=False)      # the fetch is faked
     fetch = FakeFetch()
     monkeypatch.setattr(hapi, "fetch_by_ids", fetch)
     monkeypatch.setattr(mtckd, "mtckd_path",

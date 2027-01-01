@@ -23,6 +23,7 @@ from climt._core.planet_time import (
     seconds_since_epoch,
     star_position,
 )
+from tests.profile_text import complete
 
 EPOCH = datetime(2000, 1, 1)
 BUILTIN_PROFILES = (
@@ -75,7 +76,7 @@ def test_days_are_whole_seconds(name):
 def test_retrograde_day_is_positive(tmp_path):
     profile = tmp_path / "venus_like.toml"
     profile.write_text(
-        """
+        complete("""
 [planetary]
 planetary_rotation_rate = { value = -2.99e-7, units = "s^-1" }
 
@@ -86,7 +87,7 @@ eccentricity = { value = 0.0, units = "dimensionless" }
 longitude_of_perihelion = { value = 0.0, units = "degrees" }
 solar_longitude_at_epoch = { value = 0.0, units = "degrees" }
 subsolar_longitude_at_epoch = { value = 180.0, units = "degrees" }
-""",
+"""),
         encoding="utf-8",
     )
     with _active_profile(str(profile)):
@@ -195,10 +196,10 @@ def test_mean_distance_factor():
 def test_no_orbit_raises(tmp_path):
     profile = tmp_path / "no_orbit.toml"
     profile.write_text(
-        """
+        complete("""
 [planetary]
 gravitational_acceleration = { value = 9.81, units = "m/s^2" }
-""",
+"""),
         encoding="utf-8",
     )
     with _active_profile(str(profile)):
@@ -213,7 +214,7 @@ def test_undefined_solar_day_raises_value_error(tmp_path):
     mean_motion = 2.0 * math.pi / period_s
     profile = tmp_path / "unsync_locked.toml"
     profile.write_text(
-        f"""
+        complete(f"""
 [planetary]
 planetary_rotation_rate = {{ value = {mean_motion!r}, units = "s^-1" }}
 
@@ -224,7 +225,7 @@ eccentricity = {{ value = 0.0, units = "dimensionless" }}
 longitude_of_perihelion = {{ value = 0.0, units = "degrees" }}
 solar_longitude_at_epoch = {{ value = 0.0, units = "degrees" }}
 subsolar_longitude_at_epoch = {{ value = 180.0, units = "degrees" }}
-""",
+"""),
         encoding="utf-8",
     )
     with _active_profile(str(profile)):

@@ -97,3 +97,24 @@ def test_land_mask_topography_can_be_disabled():
     diag = mask(state)
     assert "surface_geopotential" not in diag
     assert "land_ice_thickness" not in diag
+
+
+def test_antarctic_ice_shelves_are_land_ice():
+    """Natural Earth's coast leaves them out, which once made them open sea (climt issue 283)."""
+    from climt import LandMask
+    code = xr.open_dataset(DATA, engine="scipy")["area_type_code"]
+    for lat, lon in [(-81, 185), (-79, 175),       # Ross
+                     (-81, 303), (-79, 319),       # Ronne, Filchner
+                     (-71, 71), (-67, 297)]:       # Amery, Larsen C
+        assert int(code.sel(lat=lat, lon=lon)) == 2, (lat, lon)
+    assert (code.sel(lat=slice(-90, -78)) == 2).all()
+    for lat, lon in [(-75, 185), (-73, 321), (-61, 297)]:      # Ross Sea, Weddell Sea, Drake Passage
+        assert int(code.sel(lat=lat, lon=lon)) == 0, (lat, lon)
+
+    mask = LandMask()
+    state = get_default_state([mask], grid_state=get_grid(nx=128, ny=64, nz=5))
+    out = mask(state)
+    south = state["latitude"].values < -78.0
+    assert (out["area_type"].values.astype(str)[south] == "land_ice").all()
+    assert out["surface_geopotential"].values[south].min() / G > 20.0
+    assert out["land_ice_thickness"].values[south].min() > 100.0

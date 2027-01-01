@@ -41,7 +41,7 @@ from climt._components.cork.sw.kernels import (  # noqa: E402
 from scripts.spectral.data import continua, lbl  # noqa: E402
 from scripts.spectral.data import lines as lines_mod  # noqa: E402
 from scripts.spectral.data.cross_sections import CrossSection, per_kg  # noqa: E402
-from scripts.spectral.data.kappa import MOLAR_MASS_G  # noqa: E402
+from scripts.spectral.data.kappa import MOLAR_MASS_G, wing_step  # noqa: E402
 from scripts.spectral.data.sources import (  # noqa: E402
     read_solar_spectrum, rayleigh_scatter_air, stellar_weight)
 
@@ -97,7 +97,7 @@ def kappa(case, gas, dnu=DNU, cache=CACHE):
         if gas != "O3":
             adj = lines_mod.adjust_lines(ll, T, p, float(x[i]))
             k = lbl.absorption(a[0], dnu, a.size, adj, CUT[gas], chi_factor=None,
-                               subtract_cutoff=(gas == "H2O"), T=T)
+                               subtract_cutoff=(gas == "H2O"), T=T, coarse_factor=wing_step(dnu))
             k = np.maximum(k, 0.0)
             if gas == "H2O":
                 rho = x[i] * p / (continua.K_BOLTZ * T) * continua.M_H2O * 1e-3 / continua.N_A

@@ -1,5 +1,5 @@
 """Stability of the ice skin with the emitted longwave held between radiation calls: one
-``SeaIce`` column of 1 m of ice under 0.3 m of snow, longwave updated hourly, the bulk
+``SeaIce`` column of 1 m of ice under 0.3 m of snow, longwave updated every 1 or 3 hours, the bulk
 sensible heat flux and its slope every 10 minutes, for several winds and drag coefficients.
 
 Backs "What is implicit at the skin, and calm air" in docs/user-guide/sea_land_ice.qmd.
@@ -41,14 +41,14 @@ def put(state, **values):
         state[name].values[...] = value
 
 
-def run(wind, drag):
+def run(wind, drag, hours):
     ice, state = column()
     skins = []
     for step in range(DAYS * 24 * STEPS_PER_HOUR):
         skin = float(np.ravel(state['surface_temperature'].values)[0])
         if not 150.0 < skin < 400.0:
             return f'blows up after {step / STEPS_PER_HOUR:.0f} h'
-        if step % STEPS_PER_HOUR == 0:
+        if step % (hours * STEPS_PER_HOUR) == 0:
             put(state, upwelling_longwave_flux_in_air=SIGMA * skin ** 4)
         slope = PRESSURE / (R_DRY * START) * CP * drag * wind
         put(state, surface_upward_sensible_heat_flux=slope * (skin - START),
@@ -60,6 +60,7 @@ def run(wind, drag):
 
 
 if __name__ == '__main__':
-    for drag in (1.1e-3, 1.1e-4):
-        for wind in (0.0, 0.5, 1.0, 1.5, 2.0, 5.0, 10.0):
-            print(f'drag {drag:g}, wind {wind:4.1f} m/s: {run(wind, drag)}', flush=True)
+    for hours in (1, 3):
+        for drag in (1.1e-3, 1.1e-4):
+            for wind in (0.0, 0.5, 1.0, 2.0, 5.0):
+                print(f'every {hours} h, drag {drag:g}, wind {wind:4.1f} m/s: {run(wind, drag, hours)}', flush=True)
