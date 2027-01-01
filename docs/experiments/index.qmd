@@ -1,11 +1,33 @@
 ---
 title: "Experiments"
 listing:
+  id: posts
   contents: "*/index.qmd"
   type: default
   sort: "date desc"
-  fields: [date, title, description]
+  categories: true
+  fields: [date, title, description, categories]
 ---
 
-Long-form research case studies from the climt project — each a worked
-investigation, reproducible end to end.
+This section is about what we tried while building climt, including the things that did not work.
+A model that works says little about the attempts that came before it, and we think that these can
+be as useful as the model itself to somebody who is building or changing one.
+
+Each post is a dated record. It names the version of climt that its numbers belong to, and we do
+not update these numbers when the code changes.
+
+::: {#posts}
+:::
+
+## In the user guide
+
+Some of these stories are already told in the user guide, next to the component that they are about:
+
+- [Finding why a model blows up](../user-guide/debugging_blowups.qmd), by taking it apart until it no
+  longer does. The example is a model of Titan.
+- [Falling precipitation on Earth and Titan](../user-guide/rain_earth_titan.qmd), on where the numbers
+  that control rain in a convection scheme come from, and what they become when it rains methane.
+- [The stable boundary layer](../user-guide/stable_boundary_layer.qmd), on the night side of a planet
+  that always shows the same face to its star, where the surface can lose touch with the air above it.
+- [The two-layer ocean](../user-guide/codron_ocean.qmd), on carrying heat through an ocean without
+  resolving its currents.
