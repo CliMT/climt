@@ -240,3 +240,22 @@ def test_line_range_starts_at_zero(fake_lines):
                      p_grid=P_GRID, nu_grid=nu, lines={"CO2": CO2}, mtckd=False)
     assert fake_lines[0]["nu_min"] == 0.0
     assert fake_lines[0]["nu_max"] == nu[-1] + 100.0
+
+
+@pytest.mark.parametrize("dnu, step", [(0.5, 1), (0.1, 2), (0.05, 4), (0.02, 10), (0.01, 20), (0.001, 20)])
+def test_wings_are_computed_every_fifth_of_a_wavenumber(dnu, step):
+    assert kappa.wing_step(dnu) == step
+
+
+@pytest.mark.parametrize("gas, settings", [("CO2", CO2), ("H2O", H2O)])
+def test_absorption_between_lines_on_the_recipes_grid(gas, settings):
+    """At 0.1 cm-1, the spacing of the CORK recipes, and 200 hPa, near and far from a line: within 5 %, just
+    outside the core. With the kernel's default step it was up to 67 % off (climt issue 299)."""
+    nu, T, p, f = 980.0 + 0.1 * np.arange(401), 220.0, 2.0e4, 4.0e-4
+    lines_of_gas = _fake_lines(gas)
+    exact, default = (lbl.absorption(nu[0], 0.1, nu.size, lines.adjust_lines(lines_of_gas, T, p, f),
+                                     settings.cutoff_cm1, T=T, subtract_cutoff=settings.subtract_cutoff, **kw)
+                      for kw in ({"brute": True}, {}))
+    k = kappa.line_k(lines_of_gas, settings, nu[0], 0.1, nu.size, T, p, f)
+    np.testing.assert_allclose(k, exact, rtol=0.05)
+    assert np.max(np.abs(default / exact - 1.0)) > 0.6

@@ -12,7 +12,6 @@ from scripts.spectral.cork import build as cork_build
 from scripts.spectral.optimize import absorption, run
 from scripts.spectral.optimize.objective import GROUPS
 from scripts.spectral.optimize.profiles import GAS_STATE_NAME
-from scripts.spectral.optimize.search import pareto
 from scripts.spectral.recipe import load
 
 from .conftest import write_spectrum
@@ -209,8 +208,10 @@ def test_a_gas_no_band_stores_is_left_out_of_the_recipe(here):
 
 def test_front_is_non_dominated(here):
     for rows in fronts(go(here, THREE + HELD_OUT)).values():
-        points = [(float(r["cost"]), float(r["error on searched columns"])) for r in rows]
-        assert pareto(points) == list(range(len(points)))
+        cost, error = ([float(r[k]) for r in rows] for k in ("cost", "error on searched columns"))
+        assert all(a < b for a, b in zip(cost, cost[1:]))
+        # the file has four digits: a gain smaller than that looks like none
+        assert all(a >= b for a, b in zip(error, error[1:]))
 
 
 def test_held_out_columns_do_not_change_the_layouts(here):

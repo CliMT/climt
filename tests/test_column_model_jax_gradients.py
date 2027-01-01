@@ -21,6 +21,12 @@ _FLOOR = {
     "titan": 90.0,
 }
 
+# Added to the surface temperature the demo starts from (K). From 290 K Earth's
+# column passes so close to a switch of the convection that a parameter moved by
+# 1e-7 of its value flips it: a step of 9e-7 K in the mean surface temperature,
+# which finite differences take for a slope.
+_START_WARMER = {"earth": 0.1}
+
 _RADIATION_LABELS = ("CorkShortwaveRadiation", "CorkLongwaveRadiation")
 
 
@@ -50,6 +56,7 @@ def _ocean_state(planet, components, start_time=datetime(2000, 1, 1, 0, 0)):
         units="degK",
         dims=("lat", "lon"),
     )
+    state["surface_temperature"].values[...] += _START_WARMER.get(planet, 0.0)
     return state
 
 

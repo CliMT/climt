@@ -11,9 +11,9 @@ from ..common import njit, prange
 # Tables too large to package: name -> SHA-256 of its .npz, an asset of the
 # GitHub release RELEASE_TAG. A changed table needs a new tag: the cache
 # directory carries the tag, so an old file is never taken for the new one.
-RELEASE_TAG = "cork-tables-v1"
+RELEASE_TAG = "cork-tables-v2"
 RELEASE_TABLES = {
-    "earth_high_res_lw": "6a2453b18476fda492513537a9c73c2c2237dbea7f6533a7e54aa797ec861bf2",
+    "earth_high_res_lw": "bd5ac4288b3c8dd553324c59b89b76981d22e858e5c1214c6b8e5815d01f4b51",
 }
 _CACHE_ENV_VAR = "CLIMT_CORK_DATA_DIR"
 

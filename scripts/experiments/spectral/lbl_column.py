@@ -66,7 +66,7 @@ from scripts.spectral.cork.build import line_settings  # noqa: E402
 from scripts.spectral.cork.cia import cia_kappa_on_grid  # noqa: E402
 from scripts.spectral.data import continua, lbl  # noqa: E402
 from scripts.spectral.data import lines as lines_mod  # noqa: E402
-from scripts.spectral.data.kappa import kappa_grid, mass_fractions, MOLAR_MASS_G  # noqa: E402
+from scripts.spectral.data.kappa import kappa_grid, mass_fractions, wing_step, MOLAR_MASS_G  # noqa: E402
 
 NU_MIN, NU_MAX, DNU = 10.0, 3250.0, 0.1
 D_CORK = 1.66
@@ -181,7 +181,8 @@ class LayerKappa:
             return np.zeros(self.n)
         adj = self.adjust(ll, T, p, f)
         k = lbl.absorption(self.nu0, self.dnu, self.n, adj, s.cutoff_cm1,
-                           chi_factor=s.chi_factor, subtract_cutoff=s.subtract_cutoff, T=T)
+                           chi_factor=s.chi_factor, subtract_cutoff=s.subtract_cutoff, T=T,
+                           coarse_factor=wing_step(self.dnu))
         return np.maximum(k, 0.0, out=k)
 
     def __call__(self, T, p, vmr):

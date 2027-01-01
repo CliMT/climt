@@ -166,6 +166,19 @@ part of the air:
 On a simple Titan column the first two change the outgoing longwave by less than
 0.001 W m⁻² and the heating rates by less than 0.003 K/day.
 
+### Resolution
+
+`dnu_cm1` is the spacing of the wavenumbers at which absorption is computed, 0.1 cm⁻¹ in
+most recipes. The core of a line, 0.5 cm⁻¹ on either side, is summed exactly. Its wings are
+computed at wavenumbers at most 0.2 cm⁻¹ apart and interpolated between them
+(`WING_SPACING` in `scripts/spectral/data/kappa.py`).
+
+In climt 1.0.0 that distance was 2 cm⁻¹, which made the absorption between lines too high
+([climt issue 299](https://github.com/CliMT/climt/issues/299)). In two clear Earth columns it
+lowered the outgoing longwave by 0.5 and 0.9 W m⁻², and raised the absorbed sunlight by
+0.1 W m⁻². At 0.2 cm⁻¹ the errors are 0.03 and 0.003 W m⁻² at most. The tables in climt have been
+rebuilt since, `earth_high_res_lw`, which climt downloads, among them.
+
 ### Line data in a recipe
 
 Each absorbing gas has a `[lines.GAS]` table:
