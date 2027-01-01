@@ -592,3 +592,52 @@ class TestBulkMicrophysicsWaterConservation(TestBulkMicrophysicsConservation):
         after = self.get_new_state_and_diagnostics(state, component, UnytTimeDelta(seconds=1))
         change = self.get_quantity_amount(after) - before
         assert np.isclose(change, self.get_quantity_forcing(after), rtol=0, atol=1e-12 * before)
+
+
+class TestCloudSCConservation(ConservationTestBase):
+    """c_pd T + L_v q - L_f (ice + snow) grows by L_f of the snow that lands: the air has that heat, the ground owes it."""
+
+    def get_component_instance(self):
+        return climt.CloudSC()
+
+    def modify_state(self, state):
+        p = state["air_pressure"].values / 1e5
+        level = np.arange(p.shape[0]).reshape((-1,) + (1,) * (p.ndim - 1))
+        state["air_temperature"].values[:] = np.maximum(271. * p**.19, 210.)
+        state["specific_humidity"].values[:] = np.where(level % 2, .004, .002) * p**3.5
+        state["cloud_area_fraction_in_atmosphere_layer"].values[:] = .5
+        for name in ("cloud_liquid_water_mixing_ratio", "cloud_ice_mixing_ratio",
+                     "mass_fraction_of_liquid_precipitation_in_air", "mass_fraction_of_snow_in_air"):
+            state[name].values[:] = 1e-4 * p
+        return state
+
+    def get_quantity_amount(self, state):
+        fusion = get_constant("latent_heat_of_fusion", "J/kg")
+        return get_moist_enthalpy(state) - fusion * sum(
+            vertical_integral(state, state[name]) for name in ("cloud_ice_mixing_ratio", "mass_fraction_of_snow_in_air"))
+
+    def get_quantity_forcing(self, state):
+        snow, rain_too = (state[name].values.sum() for name in ("snowfall_amount", "precipitation_amount"))
+        assert 0 < snow < rain_too
+        return get_constant("latent_heat_of_fusion", "J/kg") * snow     # the step is one second
+
+
+class TestCloudSCWaterConservation(TestCloudSCConservation):
+    """Vapour and the four species: the column loses what reaches the ground."""
+
+    def get_quantity_amount(self, state):
+        return sum(vertical_integral(state, state[name]) for name in (
+            "specific_humidity", "cloud_liquid_water_mixing_ratio", "cloud_ice_mixing_ratio",
+            "mass_fraction_of_liquid_precipitation_in_air", "mass_fraction_of_snow_in_air"))
+
+    def get_quantity_forcing(self, state):
+        assert state["precipitation_amount"].values.min() > 0
+        return -state["precipitation_amount"].values.sum()              # the step is one second
+
+    def test_quantity_is_conserved(self):
+        component = self.get_component_instance()
+        state = self.get_model_state(component)
+        before = self.get_quantity_amount(state)
+        after = self.get_new_state_and_diagnostics(state, component, UnytTimeDelta(seconds=1))
+        change = self.get_quantity_amount(after) - before
+        assert np.isclose(change, self.get_quantity_forcing(after), rtol=0, atol=1e-12 * before)

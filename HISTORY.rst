@@ -11,6 +11,12 @@ Unreleased
   south of 64 S, with their height and ice thickness (shelves: the thickness that floats at that height).
   This changes the lower boundary of every run that uses ``LandMask``, relative to climt 1.0.0 and to the atmosphere
   tagged ``amip-freeze``. Other cells of the two files are the same bit for bit.
+* **Added** — ``CloudSC``, a port of ECMWF's cloud scheme CLOUDSC: a ``Stepper`` that carries cloud liquid, cloud
+  ice, rain, snow and a cloud cover, for water on Earth, with NumPy and JAX. With ECMWF's constants it gives the
+  numbers of ECMWF's code to round-off. Water closes; heat, with the heat of fusion of ice and snow, changes by that
+  of the snow that lands. It is not a default anywhere. Snow in the air is the new quantity
+  ``mass_fraction_of_snow_in_air``. Register the cover as a tracer beside the four species; ``CloudSC`` warns if
+  cloud is registered without it. The scheme is under the Apache Licence 2.0, which comes with climt.
 * **Changed** — ``SecondBEST``'s soil has a water budget: rain wets it and evaporation dries it. Before, its water
   changed by freezing and melting only, so no dry spell could dry the soil. ``SecondBEST()`` now reads
   ``convective_precipitation_rate`` and ``stratiform_precipitation_rate`` and reports ``runoff_rate`` and the new
