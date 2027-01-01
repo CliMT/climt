@@ -16,6 +16,18 @@ def huang_es_ice_jax(tc):
     return jnp.exp(43.4942 - 6545.8 / (tc + 278.0)) / jnp.power(tc + 868.0, 2.0)
 
 
+def huang_dlnes_liquid_jax(tc):
+    """d ln e_s / dT of ``huang_es_liquid_jax``, 1/K, from deg C. Where
+    the fit is held at its floor the caller takes 0."""
+    return 4924.99 / ((tc + 237.1) ** 2) - 1.57 / (tc + 105.0)
+
+
+def huang_dlnes_ice_jax(tc):
+    """d ln e_s / dT of ``huang_es_ice_jax``, 1/K, from deg C. Where the
+    fit is held at its floor the caller takes 0."""
+    return 6545.8 / ((tc + 278.0) ** 2) - 2.0 / (tc + 868.0)
+
+
 def huang_es_jax(tc, lf):
     """Mixed-phase saturation vapour pressure, Pa, from deg C (floored) and
     liquid fraction ``lf``."""
@@ -77,16 +89,8 @@ def huang_q_sat_and_slope_jax(T, p, params):
     es_w = huang_es_liquid_jax(tc)
     es_i = huang_es_ice_jax(tc)
 
-    dlnes_w = jnp.where(
-        floored,
-        0.0,
-        4924.99 / ((tc + 237.1) ** 2) - 1.57 / (tc + 105.0),
-    )
-    dlnes_i = jnp.where(
-        floored,
-        0.0,
-        6545.8 / ((tc + 278.0) ** 2) - 2.0 / (tc + 868.0),
-    )
+    dlnes_w = jnp.where(floored, 0.0, huang_dlnes_liquid_jax(tc))
+    dlnes_i = jnp.where(floored, 0.0, huang_dlnes_ice_jax(tc))
 
     es = f * es_w + (1.0 - f) * es_i
     des_dT = f * es_w * dlnes_w + (1.0 - f) * es_i * dlnes_i + df * (es_w - es_i)

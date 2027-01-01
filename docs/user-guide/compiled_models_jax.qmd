@@ -103,6 +103,10 @@ Calling `model.run(...)` advances `model.state`, `model.time`,
 component caches, and surface accumulator). Unlike the numba `ColumnModel`,
 `outputs` is required in `JaxColumnModel.run(...)`.
 
+With Adams–Bashforth, the precipitation of tendency components has the weights of their
+tendencies on both backends, see
+[Rain under Adams–Bashforth](column-ensembles.qmd#rain-under-adams-bashforth).
+
 ## Supported components, wrappers, and surfaces
 
 ### Components with JAX paths
@@ -113,6 +117,7 @@ The following components implement JAX `array_call` paths:
   TRAPPIST-1e, and 7-D Earth correlated-k tables);
 - `HuangCondensation`;
 - `BulkMicrophysics`;
+- `CloudSC`;
 - `EmanuelConvectionPython`;
 - `SimCloud`;
 - `StableBoundaryLayer`;

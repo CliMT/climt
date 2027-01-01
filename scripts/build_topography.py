@@ -11,6 +11,13 @@ mask, as a netCDF-3 classic file (loaders open boundary files with xarray's
 - ``land_ice_thickness`` = (ice-surface - bedrock) elevation, clamped >= 0 and
   zeroed over sea cells. Read by ``SeaIce``/``LandIce`` as the ice-sheet state.
 
+The cells of Antarctic ice that Natural Earth has as sea (most of them ice shelves;
+``build_land_mask.py`` marks them) are made apart, by ``antarctic_ice``. Surface
+minus bedrock would count the water under a shelf as ice, so floating ice gets the
+thickness that floats with its surface at that height; and the sea beside the ice
+counts as height 0, not as its depth. The other cells do not use this: where an
+edge of the older Antarctic cells floats, its water still counts as ice.
+
 The source is downsampled server-side over OPeNDAP (a ~0.25 deg strided read of
 the 60 arc-second global tiles -- the full grids are ~900 MB each) and then
 area-binned onto the 2 deg mask grid; sea cells are identified from the bundled
@@ -24,6 +31,7 @@ Source: NOAA NCEI ETOPO 2022 Global Relief Model (ice-surface & bedrock),
         https://www.ncei.noaa.gov/products/etopo-global-relief-model
 """
 import os
+from typing import NamedTuple
 
 import numpy as np
 import xarray as xr
@@ -33,6 +41,8 @@ G = 9.80665  # standard gravity, matches climt's gravitational_acceleration
 _BASE = "https://www.ngdc.noaa.gov/thredds/dodsC/global/ETOPO2022/60s"
 SURF_URL = _BASE + "/60s_surface_elev_netcdf/ETOPO_2022_v1_60s_N90W180_surface.nc"
 BED_URL = _BASE + "/60s_bed_elev_netcdf/ETOPO_2022_v1_60s_N90W180_bed.nc"
+RHO_ICE = 916.7    # kg m-3, sympl's density_of_ice
+RHO_SEA = 1026.0   # kg m-3, climt's density_of_sea_water
 STRIDE = 15  # 60 arc-sec * 15 = 0.25 deg source read
 
 CACHE = os.path.join(
@@ -80,6 +90,38 @@ def _bin_to_2deg(src_lat, src_lon, field, tgt_lat, tgt_lon):
     return acc / np.maximum(cnt, 1.0)
 
 
+class Ice(NamedTuple):
+    """Means over the cells of a grid; outside the ice, height above the sea and
+    thickness count as 0."""
+    cover: np.ndarray        # share of the cell that is ice above sea level
+    floating: np.ndarray     # share that is floating ice
+    height: np.ndarray       # m
+    thickness: np.ndarray    # m
+
+
+def floating_thickness(surface):
+    """Thickness (m) of ice that floats with its surface this far above the sea:
+    RHO_ICE H = RHO_SEA (H - surface). It takes all of it as solid ice, so the air
+    in the snow on top makes it too thick, by 9 times the depth of that air."""
+    return surface * RHO_SEA / (RHO_SEA - RHO_ICE)
+
+
+def antarctic_ice(tgt_lat, tgt_lon):
+    """``Ice`` on the 2 deg grid from the ~0.25 deg ETOPO pair, 0 north of 60 S. A
+    point is ice where the surface is above the sea and above the bed. It floats where
+    the bed is below the sea and the ice that floats at that height is thinner than
+    the gap between surface and bed."""
+    lat, lon, surface, bed = _read_strided()
+    ice = (surface > 0.0) & (surface > bed) & (lat[:, None] < -60.0)
+    afloat = floating_thickness(surface)
+    floating = ice & (bed < 0.0) & (afloat < surface - bed)
+    thickness = np.where(floating, afloat, surface - bed)
+    south = lat[:, None] < -60.0
+    return Ice(*(_bin_to_2deg(lat, lon, field, tgt_lat, tgt_lon) for field in (
+        ice.astype(float), floating.astype(float),
+        np.where(south, np.clip(surface, 0.0, None), 0.0), np.where(ice, thickness, 0.0))))
+
+
 def main():
     lat, lon, surface, bed = _read_strided()
 
@@ -93,11 +135,17 @@ def main():
 
     # orography: elevation on land, zero over sea, no negative land cells
     surface_height = np.where(is_sea, 0.0, np.clip(surf2, 0.0, None))
-    surface_geopotential = (G * surface_height).astype(np.float32)
-
     # ice thickness: ice-surface minus bedrock, clamped >= 0, zero over sea
-    ice = np.clip(surf2 - bed2, 0.0, None)
-    land_ice_thickness = np.where(is_sea, 0.0, ice).astype(np.float32)
+    ice = np.where(is_sea, 0.0, np.clip(surf2 - bed2, 0.0, None))
+
+    # the Antarctic ice that Natural Earth has as sea, most of it afloat
+    added = np.asarray(md["ice_missing_from_natural_earth"].values) == 1
+    antarctic = antarctic_ice(tgt_lat, tgt_lon)
+    surface_height = np.where(added, antarctic.height, surface_height)
+    ice = np.where(added, antarctic.thickness, ice)
+
+    surface_geopotential = (G * surface_height).astype(np.float32)
+    land_ice_thickness = ice.astype(np.float32)
 
     ds = xr.Dataset(
         {
@@ -121,7 +169,8 @@ def main():
         "source_url": "https://www.ncei.noaa.gov/products/etopo-global-relief-model",
         "gravity": G,
         "note": "sea cells (from earth_landmask_2deg.nc) zeroed in both fields; "
-                "see scripts/build_topography.py",
+                "ice shelves have the thickness that floats at their height (916.7 and "
+                "1026 kg m-3); see scripts/build_topography.py",
     })
 
     os.makedirs(os.path.dirname(OUT), exist_ok=True)

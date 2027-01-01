@@ -16,6 +16,25 @@ Unreleased
   (Hab1, it was 3.1) and 4.8 W m^-2 (Hab2, 4.6). Mars and Titan change by less than 0.1. The new
   ``earth_high_res_lw`` is downloaded on first use, from the release ``cork-tables-v2``. It too has a bias that the
   old fault partly hid: its outgoing longwave now errs by at most 1.0 W m^-2 (it was 0.5).
+* **Fixed** — ``build_column_model`` with Adams-Bashforth gives the surface the water that the air loses
+  (climt issue 313). The precipitation that tendency components report (``convective_precipitation_rate``,
+  ``stratiform_precipitation_rate``, ``precipitation_amount``, ``snowfall_amount``) now has the weights of their
+  tendencies. Before, the ground got the rain of the last call, up to 0.12 mm in a step of 10 minutes more or less
+  than left the air at order 3, and 0.35 mm at order 4. The rain in the state is now the extrapolated one, and can be
+  negative for a step or two where rain stops. Columns with Euler steps and ``build_gcm`` do not change. Checkpoints of
+  Adams-Bashforth columns with such rain from before cannot be continued.
+* **Fixed** — ``LandMask`` marks the Antarctic ice shelves as ``land_ice`` (climt issue 283). They were ``sea``: with
+  prescribed sea surface temperature and no sea ice, open water that gave the air about 200 W m^-2 in the
+  polar night. 175 cells of the bundled 2-degree mask change from ``sea`` to ``land_ice``, 0.36 % of the globe, all
+  south of 64 S, with their height and ice thickness (shelves: the thickness that floats at that height).
+  This changes the lower boundary of every run that uses ``LandMask``, relative to climt 1.0.0 and to the atmosphere
+  tagged ``amip-freeze``. Other cells of the two files are the same bit for bit.
+* **Added** — ``CloudSC``, a port of ECMWF's cloud scheme CLOUDSC: a ``Stepper`` that carries cloud liquid, cloud
+  ice, rain, snow and a cloud cover, for water on Earth, with NumPy and JAX. With ECMWF's constants it gives the
+  numbers of ECMWF's code to round-off. Water closes; heat, with the heat of fusion of ice and snow, changes by that
+  of the snow that lands. It is not a default anywhere. Snow in the air is the new quantity
+  ``mass_fraction_of_snow_in_air``. Register the cover as a tracer beside the four species; ``CloudSC`` warns if
+  cloud is registered without it. The scheme is under the Apache Licence 2.0, which comes with climt.
 * **Changed** — ``SecondBEST``'s soil has a water budget: rain wets it and evaporation dries it. Before, its water
   changed by freezing and melting only, so no dry spell could dry the soil. ``SecondBEST()`` now reads
   ``convective_precipitation_rate`` and ``stratiform_precipitation_rate`` and reports ``runoff_rate`` and the new

@@ -94,13 +94,34 @@ The default source is a 2° raster bundled with `climt` at
 `climt/_data/land_mask/earth_landmask_2deg.nc`. It is generated at build time
 from [`regionmask`](https://regionmask.readthedocs.io/)'s Natural Earth land
 polygons by `scripts/build_land_mask.py`, which rasterises land vs. sea and then
-tags Antarctica and Greenland as `land_ice`. `regionmask` is a **build-time
+tags Antarctica and Greenland as `land_ice`. Natural Earth's Antarctic coast leaves
+the floating ice shelves out, so a cell south of 60° S that it calls sea becomes
+`land_ice` where more than half of it is ice above sea level in
+[ETOPO 2022](topography.qmd). `regionmask` is a **build-time
 dependency only** — it is not needed to *use* `LandMask`, only to regenerate the
 bundled file.
 
 The netCDF stores coordinates `lat` (degrees north, ascending) and `lon`
 (degrees east, `0–360`) and an integer variable `area_type_code` with CF
-`flag_values = [0, 1, 2]` / `flag_meanings = "sea land land_ice"`.
+`flag_values = [0, 1, 2]` / `flag_meanings = "sea land land_ice"`. A second variable,
+`ice_missing_from_natural_earth`, is 1 in the cells added from ETOPO.
+
+::: {.callout-note}
+## The ice shelves were open sea
+
+Up to climt 1.0.0, and in the atmosphere tagged `amip-freeze`, the Ross and Filchner–Ronne ice
+shelves were `sea`. In a run with prescribed sea surface temperature and no sea ice they
+were open water at −1.8 °C through the polar night, and gave the air about 200 W m⁻²
+from April to September, where land ice beside them took about 40 W m⁻² from it
+([climt issue 283](https://github.com/CliMT/climt/issues/283)). Now 175 cells of the 2° mask,
+0.36 % of the globe, are `land_ice` instead: 89 are mostly shelf, 63 are ice sheet with some shelf, and
+23 are ice sheet that the coarse coast of Natural Earth cuts off. On a 128×64 Gaussian grid 81
+cells change, and the surface height of 54 Antarctic cells next to them, by up to 320 m, because it was interpolated
+towards a sea at height 0. Nothing changes north of 60° S. Runs that are to be compared with one from before
+need its two files, which `LandMask` takes as `mask_dataset` and `topography_dataset`
+(`git show amip-freeze:climt/_data/land_mask/earth_landmask_2deg.nc`, and the same for
+`climt/_data/topography/earth_topography_2deg.nc`).
+:::
 
 ### Supplying your own mask
 
@@ -175,7 +196,7 @@ The default geography at `climt/_data/land_mask/earth_landmask_2deg.nc` is a
 | | |
 |---|---|
 | **Land/sea outline** | Natural Earth v5.0.0 `land_110` (110 m scale), via the [`regionmask`](https://regionmask.readthedocs.io/) package |
-| **Land-ice tagging** | Antarctica (lat < −63°) and Greenland (58°–84° N, 285°–350° E) land cells re-tagged as `land_ice` |
+| **Land-ice tagging** | Antarctica (lat < −63°) and Greenland (58°–84° N, 285°–350° E) land cells re-tagged as `land_ice`; Antarctic ice that Natural Earth has as sea, from ETOPO 2022 |
 | **Grid** | 2° cell centres, lat −89°…89° (ascending), lon 1°…359° (0–360) |
 | **Format** | netCDF-3 classic (read here via xarray's `scipy` engine) |
 | **Generator** | [`scripts/build_land_mask.py`](https://github.com/CliMT/climt/blob/develop/scripts/build_land_mask.py) (build-time only; needs `regionmask`) |
