@@ -5,6 +5,13 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``build_column_model`` with Adams-Bashforth gives the surface the water that the air loses
+  (climt issue 313). The precipitation that tendency components report (``convective_precipitation_rate``,
+  ``stratiform_precipitation_rate``, ``precipitation_amount``, ``snowfall_amount``) now has the weights of their
+  tendencies. Before, the ground got the rain of the last call, up to 0.12 mm in a step of 10 minutes more or less
+  than left the air at order 3, and 0.35 mm at order 4. The rain in the state is now the extrapolated one, and can be
+  negative for a step or two where rain stops. Columns with Euler steps and ``build_gcm`` do not change. Checkpoints of
+  Adams-Bashforth columns with such rain from before cannot be continued.
 * **Changed** — ``SecondBEST``'s soil has a water budget: rain wets it and evaporation dries it. Before, its water
   changed by freezing and melting only, so no dry spell could dry the soil. ``SecondBEST()`` now reads
   ``convective_precipitation_rate`` and ``stratiform_precipitation_rate`` and reports ``runoff_rate`` and the new

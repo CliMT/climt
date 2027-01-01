@@ -54,6 +54,28 @@ quantities. This is the order of the sympl loop in
 `examples/gmd_radiative_convective_unyt.py`. Calling `run` again continues
 from where the last call stopped, including the Adams–Bashforth history.
 
+### Rain under Adams–Bashforth {#rain-under-adams-bashforth}
+
+Adams–Bashforth of order 3 takes $\tfrac{23}{12}F_n - \tfrac{4}{3}F_{n-1} + \tfrac{5}{12}F_{n-2}$
+out of the air, not the tendency $F_n$ of the step's own call. The builder gives the
+precipitation that tendency components report the same weights
+(`convective_precipitation_rate`, `stratiform_precipitation_rate`, `precipitation_amount`
+and `snowfall_amount`), so that the rain in the state, which the surface receives, is the
+water the air lost in that step. In a column of Emanuel convection over `SecondBEST` soil, with
+12 mm of rain in a day and steps of 10 minutes, the water of soil and air closes to 1e-7 mm in every step at order 3
+(it was off by up to 0.12 mm). This is the one difference from the sympl loop:
+`sympl.AdamsBashforth` returns the rain of the last call.
+
+Where rain stops suddenly the weighted sum can be negative for a step or two. Then the air
+gets water back in that step, and the surface gives it. In that column it happened in one step of 144, with
+0.02 mm; at order 4, in 21 steps, with 1.3 mm in all. With `"euler"`, and for components in `steppers`, the rain is
+that of the call.
+
+The heat of the rain needs nothing more. The latent heat of convection is in the temperature
+tendency, which has the same weights, and rain brings no heat into the soil of `SecondBEST` or
+`BucketHydrology`. Falling snow brings `ThicknessDistributionSeaIce` its heat of fusion in
+proportion to the rate, and so with the weights too.
+
 The example state can be a `sympl.DataArray` state or a `UnytStateContainer`
 state. Its units and dimension order become the model's: `model.state` holds
 raw arrays in those units, and `model.specs[name]` gives each array's
