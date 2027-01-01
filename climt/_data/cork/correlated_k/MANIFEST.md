@@ -19,8 +19,8 @@ default table of `CorkCloudOptics` fits both.
 The tables of the three paragraphs above were rebuilt on 2027-01-01, from the same recipes and
 line files, with line wings computed at most 0.2 cm⁻¹ apart (climt issue 299). Before, the wings were
 interpolated over 2 cm⁻¹ (10 cm⁻¹ for Titan) and the absorption between lines was too high. Only the
-absorption coefficients changed. `earth_high_res_lw` is the exception: the file in the release
-`cork-tables-v1` is still the old one, until a new release replaces it.
+absorption coefficients changed. The new `earth_high_res_lw` is in the release `cork-tables-v2`; climt 1.0.0
+downloads the old one, from `cork-tables-v1`.
 
 The Venus tables are derived from **G. Chaverot's Zenodo
 dataset 16795590** (CC-BY 4.0, https://zenodo.org/records/16795590), re-binned
@@ -33,7 +33,7 @@ SW bands of every other table: `3250, 8000, 14000, 30000` cm⁻¹.
 | File | Planet | Kind | Bands (cm⁻¹) | g-pts | sha256 |
 |---|---|---|---|---|---|
 | earth_lw.nc, .npz | Earth; H₂O, CO₂, O₃, CH₄, N₂O at runtime amounts | **DEFAULT** LW (`CorkLongwaveRadiation(optics="correlated_k")`); since 24 Dec 2026 with an edge at 1210 cm⁻¹ in place of 1250 and a g split per band; recipe `scripts/spectral/recipes/cork/earth_lw.toml` | 10…3250 (14-band) | 3 | `9ffd4d25d1192a92f80286485e8fc87ba1068f5be2509dab40bba9814288a319` |
-| earth_high_res_lw.npz | as above | high-resolution LW, 17 MB; **not in this directory**: `load_k_table` downloads it on first use from the GitHub release `cork-tables-v1` into `~/.cache/climt/cork` (`$CLIMT_CORK_DATA_DIR`); the sha256 is the `.npz`'s; recipe `scripts/spectral/recipes/cork/earth_high_res_lw.toml` | 10…3250 (18-band) | 8 | `6a2453b18476fda492513537a9c73c2c2237dbea7f6533a7e54aa797ec861bf2` |
+| earth_high_res_lw.npz | as above | high-resolution LW, 17 MB; **not in this directory**: `load_k_table` downloads it on first use from the GitHub release `cork-tables-v2` into `~/.cache/climt/cork` (`$CLIMT_CORK_DATA_DIR`); the sha256 is the `.npz`'s; recipe `scripts/spectral/recipes/cork/earth_high_res_lw.toml` | 10…3250 (18-band) | 8 | `bd5ac4288b3c8dd553324c59b89b76981d22e858e5c1214c6b8e5815d01f4b51` |
 | earth_low_res_lw.nc, .npz | Earth; H₂O and CO₂ at runtime amounts | LW without the minor gases: `earth_lw` minus O₃, CH₄ and N₂O, the same 14 bands × 3 g (since 23 Dec 2026; it replaced the 14 × 8 table built from `earth_hifi_lw.toml`, whose OLR was up to 5.2 W m⁻² too low); recipe `scripts/spectral/recipes/cork/earth_low_res_lw.toml` | 10…3250 (14-band) | 3 | `0c32f5c7f8ea10d4329e6a402527388315a9498e811d1841501b9d47cccbccc6` |
 | earth_low_res_sw.nc, .npz | Earth; H₂O, CO₂, O₃, O₂, CH₄ at runtime amounts | **DEFAULT** SW (`CorkShortwaveRadiation(optics="correlated_k")`), since 24 Dec 2026, when it replaced a 3-band H₂O-only table from Chaverot's data; clear-sky fluxes within 3.4 W m⁻² of line-by-line; recipe `scripts/spectral/recipes/cork/earth_low_res_sw.toml` (needs `SOCRATES_SRC`) | 2000, 3250, 7700, 12850, 22650, 30000, 34000, 57000 | 3 | `daf1b42184a06120bc631eeed5a0719cf40f9cdc165b0fde59874c8deeb0dff8` |
 | earth_sw.nc, .npz | as above | the same with more g-points; clear-sky fluxes within 1.0 W m⁻² of line-by-line; about 6 times the time in JAX, 2 in numba; recipe `scripts/spectral/recipes/cork/earth_sw.toml` (needs `SOCRATES_SRC`) | as above | 6 | `ba6f0194e2cd8b0f2b02fea314d7a15d63f5619512814f1a8972c9e905d57576` |

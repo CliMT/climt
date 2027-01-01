@@ -13,8 +13,9 @@ Unreleased
   them moves**. In clear Earth columns the outgoing longwave rises by 0.5 to 0.8 W m^-2 and the sunlight at the ground
   by up to 0.4. Against line-by-line on two columns the outgoing longwave of ``earth_lw`` errs by at most 0.5 W m^-2
   (it was 1.1). The 8 g-point tables of TRAPPIST-1e have larger errors of their own, which the old fault partly hid: 3.7
-  (Hab1, it was 3.1) and 4.8 W m^-2 (Hab2, 4.6). Mars and Titan change by less than 0.1. ``earth_high_res_lw``, which
-  is downloaded, is **not replaced yet**.
+  (Hab1, it was 3.1) and 4.8 W m^-2 (Hab2, 4.6). Mars and Titan change by less than 0.1. The new
+  ``earth_high_res_lw`` is downloaded on first use, from the release ``cork-tables-v2``. It too has a bias that the
+  old fault partly hid: its outgoing longwave now errs by at most 1.0 W m^-2 (it was 0.5).
 * **Changed** — ``SecondBEST``'s soil has a water budget: rain wets it and evaporation dries it. Before, its water
   changed by freezing and melting only, so no dry spell could dry the soil. ``SecondBEST()`` now reads
   ``convective_precipitation_rate`` and ``stratiform_precipitation_rate`` and reports ``runoff_rate`` and the new
