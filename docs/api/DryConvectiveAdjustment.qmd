@@ -1,8 +1,0 @@
-# DryConvectiveAdjustment { #climt.DryConvectiveAdjustment }
-
-```python
-DryConvectiveAdjustment(**kwargs)
-```
-
-A conservative scheme to keep the temperature profile close to the
-dry adiabat if it is super-adiabatic.

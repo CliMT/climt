@@ -1,4 +1,4 @@
-.PHONY: clean clean-test clean-pyc clean-build docs help experiments experiments-check
+.PHONY: clean clean-test clean-pyc clean-build help
 .DEFAULT_GOAL := help
 define BROWSER_PYSCRIPT
 import os, webbrowser, sys
@@ -73,15 +73,6 @@ coverage: ## check code coverage quickly with the default Python
 		coverage html
 		$(BROWSER) htmlcov/index.html
 
-docs: ## build the Quarto site, including the quartodoc API reference
-	cd docs && quartodoc build
-	quarto render docs/
-	$(BROWSER) docs/_site/index.html
-
-servedocs: ## preview the Quarto site, re-rendering on change
-	cd docs && quartodoc build
-	quarto preview docs/
-
 release: dist ## build a release (publishing is done by the release workflows)
 
 dist: clean ## builds source and wheel package
@@ -90,12 +81,3 @@ dist: clean ## builds source and wheel package
 
 install: clean ## install the package to the active Python's site-packages
 	pip install .
-
-# ONLY='<glob>' narrows both targets to matching artifacts; a full sweep re-runs
-# the 200-day RCE integrations and takes over an hour. e.g.
-#   make experiments ONLY='docs/experiments/*cork-co2-bands/**'
-experiments: ## regenerate stale docs experiment artifacts (hash-gated; ONLY='<glob>' to narrow)
-	conda run --no-capture-output -n climt python scripts/build_experiments.py $(if $(ONLY),--only '$(ONLY)')
-
-experiments-check: ## fail if any experiment artifact is stale (CI bookkeeping)
-	conda run --no-capture-output -n climt python scripts/build_experiments.py --check $(if $(ONLY),--only '$(ONLY)')

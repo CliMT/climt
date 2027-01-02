@@ -12,7 +12,7 @@ import pytest
 import climt
 from climt._core.initialization import default_values
 
-# Split so grep for the removed name over climt/tests/docs stays empty.
+# Split so grep for the removed name over climt/tests stays empty.
 _REMOVED_TURBULENT_DERIVATIVE = "surface_upward_turbulent" + "_heat_flux_derivative"
 
 REMOVED = (
@@ -107,7 +107,7 @@ def test_turbulent_derivative_split():
         assert old not in inputs, cls.__name__
     repo_root = Path(__file__).resolve().parent.parent
     result = subprocess.run(
-        ["grep", "-rn", "--exclude-dir=__pycache__", old, "climt", "tests", "docs"],
+        ["grep", "-rn", "--exclude-dir=__pycache__", old, "climt", "tests"],
         cwd=repo_root,
         capture_output=True,
         text=True,

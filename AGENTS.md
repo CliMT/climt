@@ -225,7 +225,7 @@ it depends on gets one too.
   (`report_air_response=True`), with the change that the last flux made to
   the temperature and humidity of its lowest layer. The surface's bulk
   formula uses R as a resistance in series with the aerodynamic one
-  (`air_response=True`; `docs/user-guide/surface_coupling.qmd`).
+  (`air_response=True`; [surface coupling](https://climt.github.io/climt/user-guide/surface_coupling.html)).
 - Anything one component computes and another uses at a later call (the
   applied flux, R) is carried in the state, never kept inside a component, so
   a restart is bit for bit.
@@ -293,7 +293,10 @@ it depends on gets one too.
   regenerate only the cached outputs that moved. When only a name changed, rename
   the variable in `tests/cached_component_output/*.cache` instead, so the cached
   values show that nothing else did.
-- Update the docs and `HISTORY.rst` for every name you add, rename or remove.
+- Update `HISTORY.rst` for every name you add, rename or remove. The docs are in
+  [climt-docs](https://github.com/CliMT/climt-docs): a change that alters what a
+  page says links to its pull request there (to `main` for a released feature,
+  to `next` for an unreleased one).
 - Use the `climt-dev` conda environment: it has the Fortran extensions
   (RRTMG, Emanuel). Never run `tests/test_hd209458b_reproduction.py`, also not
   in `--lf` reruns.
@@ -317,8 +320,8 @@ it depends on gets one too.
   or on a work branch.
 - Merge through a pull request from `develop` to `master`, with a merge commit,
   not a squash. Nothing else goes into `master`.
-- The merge also publishes the stable docs, so make it when the release is
-  ready to go out. The steps are in `climt_release_checks.txt`.
+- The merge does not publish the docs; climt-docs does that after the release.
+  The steps are in `climt_release_checks.txt`.
 
 ## sympl
 

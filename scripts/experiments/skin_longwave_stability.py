@@ -2,7 +2,8 @@
 ``SeaIce`` column of 1 m of ice under 0.3 m of snow, longwave updated hourly, the bulk
 sensible heat flux and its slope every 10 minutes, for several winds and drag coefficients.
 
-Backs "What is implicit at the skin, and calm air" in docs/user-guide/sea_land_ice.qmd.
+Backs "What is implicit at the skin, and calm air" in
+https://climt.github.io/climt/user-guide/sea_land_ice.html.
 
     PYTHONPATH=$PWD python -W ignore scripts/experiments/skin_longwave_stability.py
 """

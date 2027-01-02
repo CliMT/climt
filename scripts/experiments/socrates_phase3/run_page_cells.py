@@ -1,7 +1,7 @@
 """Run a Modelling Tour page's pyodide cells in order and print their output
 (climt-dev). Used to diff what a page prints before and after a table change.
 
-    python run_page_cells.py docs/modelling-tour/03-radiating-level.qmd [first last]
+    python run_page_cells.py PATH_TO_CLIMT_DOCS/docs/modelling-tour/03-radiating-level.qmd [first last]
 """
 import os
 import re

@@ -1,6 +1,0 @@
-# GrayLongwaveRadiation { #climt.GrayLongwaveRadiation }
-
-```python
-GrayLongwaveRadiation(**kwargs)
-```
-

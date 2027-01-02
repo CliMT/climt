@@ -6,7 +6,7 @@ They are committed here unchanged, as they were found in an untracked,
 git-ignored folder (`debug_data/scripts/examples/`, last edited 13–14 May
 2026). The scheme is now the climt component `climt.StableBoundaryLayer`
 (`climt/_components/stable_boundary_layer/`), documented in
-`docs/user-guide/stable_boundary_layer.qmd`; see the end of this file for the
+https://climt.github.io/climt/user-guide/stable_boundary_layer.html; see the end of this file for the
 night-side test that set its defaults.
 
 - `shijil_original_component.py`: Shijil's original component, as handed

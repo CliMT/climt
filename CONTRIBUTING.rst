@@ -62,7 +62,8 @@ Write Documentation
 
 CliMT could always use more documentation. You could:
 
-* Clean up or add to the official CliMT docs and docstrings.
+* Clean up or add to the official CliMT docs, which are in their own repository,
+  https://github.com/CliMT/climt-docs, and to the docstrings here.
 * Write useful and clear examples that are missing from the examples folder.
 * Create a Jupyter notebook that uses CliMT and share it with others.
 * Prepare reproducible model scripts to distribute with a paper using CliMT.
@@ -156,7 +157,8 @@ Pull Request Guidelines
 Before you submit a pull request, check that it meets these guidelines:
 
 1. The pull request should include tests.
-2. If the pull request adds functionality, the docs should be updated. Put
+2. If the pull request adds functionality, the docs should be updated, with a
+   pull request to https://github.com/CliMT/climt-docs. Put
    your new functionality into a function with a docstring, and add the
    feature to the list in README.rst.
 3. The pull request should work for Python 2.7, 3.4 and 3.5. Check

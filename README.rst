@@ -36,7 +36,7 @@ Thanks to sympl_ and Pint_, climt is also fully units aware. It is useful to kno
 use climt better. Read more about sympl_ at https://sympl.readthedocs.io.
 
 * Free software: BSD license
-* Documentation: https://climt.github.io/climt/
+* Documentation: https://climt.github.io/climt/ (sources: https://github.com/CliMT/climt-docs)
 
 Installation
 ------------

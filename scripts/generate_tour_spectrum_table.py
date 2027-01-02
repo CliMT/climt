@@ -1,7 +1,8 @@
 #!/usr/bin/env python
 """Generate the Modelling Tour's high-resolution longwave spectrum table.
 
-Pages 1-3 of ``docs/modelling-tour/`` draw an OLR spectrum and read a radiating
+Pages 1-3 of the Modelling Tour (in CliMT/climt-docs, which also has the tests
+named below) draw an OLR spectrum and read a radiating
 level off it. The shipped 14-band ``earth_low_res_lw`` table is the right tool
 for anything quantitative or swept -- it is what every test pins -- but 14 bars
 do not look like a spectrum, and a 180 cm^-1 window band cannot show the window
