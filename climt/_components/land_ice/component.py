@@ -141,6 +141,14 @@ class LandIce(Stepper):
             "dims": ["*"],
             "units": "dimensionless",
         },
+        "surface_albedo_for_direct_near_infrared": {
+            "dims": ["*"],
+            "units": "dimensionless",
+        },
+        "surface_albedo_for_diffuse_near_infrared": {
+            "dims": ["*"],
+            "units": "dimensionless",
+        },
     }
 
     def __init__(
@@ -244,6 +252,8 @@ class LandIce(Stepper):
             "upward_heat_flux_at_ground_level_in_soil": xp.where(active, new.base_flux, 0.0),
             "surface_albedo_for_direct_shortwave": albedo,
             "surface_albedo_for_diffuse_shortwave": xp.array(albedo),
+            "surface_albedo_for_direct_near_infrared": xp.array(albedo),
+            "surface_albedo_for_diffuse_near_infrared": xp.array(albedo),
         }
         if self._implicit:
             diagnostics.update(flux_corrections(active, raw_state, new.top_change))

@@ -5,6 +5,10 @@ History
 Unreleased
 ----------
 
+* **Fixed** — ``SeaIce``, ``LandIce`` and ``IceSheet`` set the near-infrared surface albedos
+  as well as the shortwave ones, to the same values. Radiation with a near-infrared band
+  (RRTMG, SOCRATES) saw ice and snow with the default near-infrared albedo, 0.06. Runs that
+  couple these components to such a scheme change. (Found by Edmund Derby.)
 * **Fixed** — The builder of CORK tables no longer makes the absorption between lines too high (climt issue 299).
   It computed the wings of lines every 20 points, 2 cm^-1 at the recipes' spacing of 0.1 cm^-1, and interpolated; now
   at most 0.2 cm^-1 apart. In two clear Earth columns the old distance lowered the outgoing longwave by 0.5 and

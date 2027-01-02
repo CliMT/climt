@@ -143,6 +143,14 @@ class SeaIce(Stepper):
             "dims": ["*"],
             "units": "dimensionless",
         },
+        "surface_albedo_for_direct_near_infrared": {
+            "dims": ["*"],
+            "units": "dimensionless",
+        },
+        "surface_albedo_for_diffuse_near_infrared": {
+            "dims": ["*"],
+            "units": "dimensionless",
+        },
     }
 
     def __init__(
@@ -245,6 +253,8 @@ class SeaIce(Stepper):
             "surface_downward_heat_flux_in_sea_ice": np.where(active, new.surface_flux, 0.0),
             "surface_albedo_for_direct_shortwave": albedo,
             "surface_albedo_for_diffuse_shortwave": albedo.copy(),
+            "surface_albedo_for_direct_near_infrared": albedo.copy(),
+            "surface_albedo_for_diffuse_near_infrared": albedo.copy(),
         }
         if self._implicit:
             diagnostics.update(flux_corrections(active, raw_state, new.top_change))
