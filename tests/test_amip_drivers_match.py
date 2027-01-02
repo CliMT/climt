@@ -49,17 +49,17 @@ def tendency_components(dycore):
     return dycore._tendency_component.component_list
 
 
-def build(driver, **options):
-    driver.set_run_constants("cork")
+def build(driver, radiation="cork", **options):
+    driver.set_run_constants(radiation)
     return driver.build_components(
-        NX, NY, "cork", options.pop("condensation", None),
+        NX, NY, radiation, options.pop("condensation", None),
         options.pop("convection_min_layer", settings.CONVECTION_MIN_LAYER),
         settings.DAMPED_LEVELS, settings.DAMPING_DAYS, **options)
 
 
-def start_state(driver, dycore, boundary, tmp_path, humidity=0.012):
+def start_state(driver, dycore, boundary, tmp_path, humidity=0.012, radiation="cork"):
     driver.set_output_directory(str(tmp_path))
-    surface = driver.build_surface(driver.build_ocean("data", driver.SST_PATH), "cork")
+    surface = driver.build_surface(driver.build_ocean("data", driver.SST_PATH), radiation)
     state = driver.fresh_state(dycore, surface, boundary, NX, NY, "spectral",
                                mean_pressure=settings.REFERENCE_SURFACE_PRESSURE)
     driver.set_gases(state)
@@ -240,3 +240,102 @@ def test_simcloud_runs_keep_condensation_in_the_dycores_physics(driver, empty_tr
         NX, NY, "grey", None, driver.CONVECTION_MIN_LAYER, settings.DAMPED_LEVELS, settings.DAMPING_DAYS)
     assert boundary["steppers"] == []
     assert climt.HuangCondensation in [type(unwrapped(c)) for c in tendency_components(dycore)]
+
+
+# ---- --radiation socrates: the same physics with SOCRATES radiation ------------------------
+
+def socrates_or_skip():
+    if not climt.has_fortran_extensions():
+        pytest.skip("climt-fortran (SOCRATES) not available")
+
+
+def test_socrates_physics_differs_from_corks_only_in_the_radiation():
+    socrates_or_skip()
+    cork_diagnostics, cork_tendencies = physics.make_physics(NX, NY, settings.SIMCLOUD_QCL_VAL)
+    diagnostics, tendencies = physics.make_physics(NX, NY, settings.SIMCLOUD_QCL_VAL, radiation="socrates")
+    names = lambda components: [type(unwrapped(c)).__name__ for c in components]  # noqa: E731
+    assert names(diagnostics) == [n for n in names(cork_diagnostics) if n != "CorkCloudOptics"]
+    swap = {"CorkShortwaveRadiation": "SocratesShortwave", "CorkLongwaveRadiation": "SocratesLongwave"}
+    assert names(tendencies) == [swap.get(n, n) for n in names(cork_tendencies)]
+    # the same hourly radiation step, and the same clouds
+    for mine, theirs in zip(tendencies[:2], cork_tendencies[:2]):
+        assert isinstance(mine, sympl.UpdateFrequencyWrapper)
+        assert mine._update_timedelta == theirs._update_timedelta
+    simclouds = [next(c for c in d if isinstance(c, climt.SimCloud)) for d in (diagnostics, cork_diagnostics)]
+    assert simclouds[0].qcl_val == simclouds[1].qcl_val
+    # Earth's GA9 spectral files and SOCRATES's default overlap
+    shortwave, longwave = (unwrapped(c) for c in tendencies[:2])
+    assert shortwave._n_band == 6 and longwave._n_band == 9
+    with pytest.raises(ValueError, match="radiation"):
+        physics.make_physics(NX, NY, radiation="rrtmg")
+
+
+def test_socrates_driver_builds_the_shared_physics(driver):
+    socrates_or_skip()
+    dycore, boundary = build(driver, radiation="socrates")
+    diagnostics, tendencies = physics.make_physics(NX, NY, settings.SIMCLOUD_QCL_VAL, radiation="socrates")
+    for mine, theirs in zip((boundary["diagnostics"], tendency_components(dycore)), (diagnostics, tendencies)):
+        assert [type(unwrapped(c)) for c in mine] == [type(unwrapped(c)) for c in theirs]
+    assert get_constant("planetary_rotation_rate", "s^-1") == 7.292115e-05
+    assert get_constant("stellar_irradiance", "W m^-2") == settings.SOLAR_CONSTANT
+
+
+@pytest.mark.parametrize("options", [
+    dict(clouds="sundqvist"), dict(condensation="bolton"), dict(convection_min_layer=1)])
+def test_socrates_refuses_what_the_jax_driver_lacks(driver, options):
+    socrates_or_skip()
+    with pytest.raises(ValueError, match="socrates"):
+        build(driver, radiation="socrates", **options)
+
+
+def test_socrates_reads_the_state_cork_reads(driver, tmp_path):
+    """The same gases at the same amounts, four albedos from the surface types, emissivity 1."""
+    socrates_or_skip()
+    dycore, boundary = build(driver, radiation="socrates")
+    state, _ = start_state(driver, dycore, boundary, tmp_path, radiation="socrates")
+    longwave = unwrapped(tendency_components(dycore)[1])
+    gases = [name for name in longwave.input_properties if name.startswith("mole_fraction_of_")]
+    assert "mole_fraction_of_carbon_dioxide_in_air" in gases and "mole_fraction_of_ozone_in_air" in gases
+    for name in gases:
+        if name in settings.GAS_MOLE_FRACTIONS:
+            np.testing.assert_array_equal(state[name].values, settings.GAS_MOLE_FRACTIONS[name], err_msg=name)
+    emissivity = state["surface_longwave_emissivity"]
+    assert emissivity.sizes["num_longwave_bands"] == longwave._n_band
+    np.testing.assert_array_equal(emissivity.values, 1.0)
+    albedo = np.vectorize(settings.ALBEDO_VALUES.get)(state["area_type"].values.astype(str))
+    for name in physics.SOCRATES_ALBEDOS:
+        np.testing.assert_array_equal(state[name].values, albedo, err_msg=name)
+
+
+def test_socrates_one_step(driver, tmp_path):
+    """A step runs, the sunlight is the seasonal one, and clear-sky fluxes are written."""
+    socrates_or_skip()
+    dycore, boundary = build(driver, radiation="socrates")
+    state, surface = start_state(driver, dycore, boundary, tmp_path, radiation="socrates")
+    temperature = state["air_temperature"].values.copy()
+    state = driver.advance_one_step(state, dycore, boundary, surface)
+    assert np.all(np.isfinite(state["air_temperature"].values))
+    assert np.abs(state["air_temperature"].values - temperature).max() < 20.0
+    factor = float(state["flux_adjustment_for_earth_sun_distance"].values.flat[0])
+    zenith = state["solar_zenith_angle"].values
+    np.testing.assert_allclose(state["downwelling_shortwave_flux_in_air"].values[-1],
+                               settings.SOLAR_CONSTANT * factor * np.maximum(np.cos(zenith), 0.0),
+                               rtol=1e-6, atol=1e-6)
+    fields = driver.daily_fields(state, state["surface_geopotential"].values)
+    assert fields["cloud_cover_max_overlap"][0].max() > 0
+    assert "toa_sw_up_clear" in fields and "toa_lw_up_clear" in fields
+
+
+def test_socrates_starts_from_an_rrtmg_state(driver, tmp_path):
+    socrates_or_skip()
+    dycore, boundary = build(driver, radiation="socrates")
+    state, surface = start_state(driver, dycore, boundary, tmp_path, radiation="socrates")
+    shape = state["surface_temperature"].shape
+    state["surface_longwave_emissivity"] = DataArray(
+        np.ones((16,) + shape), dims=("num_longwave_bands", "lat", "lon"), attrs={"units": "dimensionless"})
+    del state["surface_albedo_for_diffuse_near_infrared"]
+    driver.fit_state_to_cork(state, dycore, boundary, NX, NY, "socrates")
+    assert state["surface_longwave_emissivity"].sizes["num_longwave_bands"] == 9
+    assert "surface_albedo_for_diffuse_near_infrared" in state
+    state = driver.advance_one_step(state, dycore, boundary, surface)
+    assert np.all(np.isfinite(state["air_temperature"].values))

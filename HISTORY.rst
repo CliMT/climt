@@ -2,6 +2,15 @@
 History
 =======
 
+Unreleased
+----------
+
+* **Added** — ``examples/simcloud_test/amip_runs.py --radiation socrates``: the JAX AMIP's physics
+  (``examples/amip/physics.py``, as ``--radiation cork``) with SOCRATES's GA9 shortwave and
+  longwave (maximum-random overlap) in place of CORK's radiation and ``CorkCloudOptics``, so a
+  SOCRATES run differs from a CORK run in the radiation alone. ``make_physics`` takes
+  ``radiation="cork"`` or ``"socrates"``; the CORK physics and the JAX driver do not change.
+
 v.1.0.0
 -------
 
