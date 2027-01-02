@@ -28,8 +28,11 @@ cancel holds by construction and checks nothing. The file has the format of
 ``amip_runs.py --ocean slab-fixed --heat-convergence FILE``, with no heat sink.
 
 The SST check, always run, compares the run's monthly-mean ``surface_temperature`` over
-sea with the monthly means of the SST curve, and stops if they differ by more than
-``--sst-tolerance``. It catches an ``--sst`` file that is not the run's
+sea with the monthly means of the SST curve over the same calendar years, and stops if
+they differ by more than ``--sst-tolerance``. It counts leap days as DataOcean does: the
+curve's day of the year runs from 1 January, so in a leap year it is one day ahead from
+1 March (up to 0.22 K in a May mean on Earth's SST). The q-flux itself is for a 365-day
+year, as ``MonthlyClimatology`` applies it. It catches an ``--sst`` file that is not the run's
 (``run_config.json`` does not record it).
 
 ``--check`` also steps one column per sea cell through a 365-day year, with F + Q through
@@ -43,6 +46,7 @@ Example::
         --run debug_data/ocean_ladder/E1 --years 2 11 --out amip_qflux.nc --check
 """
 import argparse
+import calendar
 import json
 import os
 import sys
@@ -72,20 +76,36 @@ def mid_month_sst(sst_path, lat, lon):
     return mid.reshape((12,) + lat2.shape)
 
 
-def sst_curve(mid, days):
-    """(len(days), lat, lon) DataOcean's SST curve at the given days of the year (from 0)."""
+def sst_curve(mid, days, wrap=True):
+    """(len(days), lat, lon) DataOcean's SST curve at the given days of the year (from 0).
+    ``wrap`` takes day 365 as day 0 (a month boundary); without it a leap year's last day,
+    365 to 366, is evaluated as DataOcean does."""
     from climt._components.data_ocean._sst_interpolation import interp_weights
-    m0, m1, frac = interp_weights(np.mod(np.asarray(days, dtype=float), 365.0))
+    days = np.asarray(days, dtype=float)
+    m0, m1, frac = interp_weights(np.mod(days, 365.0) if wrap else days)
     return (1.0 - frac)[:, None, None] * mid[m0] + frac[:, None, None] * mid[m1]
 
 
-def curve_monthly_means(mid, samples_per_day=24):
-    """(12, lat, lon) the SST curve's mean over each month of a 365-day year."""
-    means = np.empty_like(mid)
-    for m in range(12):
-        n = int(MONTH_DAYS[m]) * samples_per_day
-        means[m] = sst_curve(mid, MONTH_STARTS[m] + (np.arange(n) + 0.5) / samples_per_day).mean(0)
-    return means
+def curve_monthly_means(mid, years, samples_per_day=24):
+    """(12, lat, lon) the SST curve's mean over each month, averaged over the calendar ``years``
+    with months weighted by their days, as the run saw it: DataOcean counts the day of the
+    year from 1 January, so in a leap year the curve runs one day ahead from 1 March."""
+    total, days = np.zeros_like(mid), np.zeros(12)
+    for year in years:
+        lengths = MONTH_DAYS + (np.arange(12) == 1) * calendar.isleap(year)
+        starts = np.concatenate([[0.0], np.cumsum(lengths)])
+        for m in range(12):
+            n = int(lengths[m]) * samples_per_day
+            doy = starts[m] + (np.arange(n) + 0.5) / samples_per_day
+            total[m] += lengths[m] * sst_curve(mid, doy, wrap=False).mean(0)
+            days[m] += lengths[m]
+    return total / days[:, None, None]
+
+
+def first_calendar_year(run):
+    """The calendar year of the run's first daily mean (its model year 1)."""
+    with xr.open_dataset(os.path.join(run, "daily_means.nc")) as ds:
+        return int(ds["time"].values[0].astype("datetime64[Y]").astype(int) + 1970)
 
 
 def slab_heat_capacity():
@@ -139,8 +159,8 @@ def main(argv=None):
     parser.add_argument("--out", required=True)
     parser.add_argument("--sst", default=None,
                         help="the SST file the run was forced with (default: amip_runs.py's)")
-    parser.add_argument("--sst-tolerance", type=float, default=0.05, metavar="K",
-                        help="largest allowed |run's monthly SST - the curve's| over sea (default 0.05 K)")
+    parser.add_argument("--sst-tolerance", type=float, default=0.01, metavar="K",
+                        help="largest allowed |run's monthly SST - the curve's| over sea (default 0.01 K)")
     parser.add_argument("--check", action="store_true", help="also run the one-column check")
     args = parser.parse_args(argv)
     first, last = args.years
@@ -159,7 +179,9 @@ def main(argv=None):
     sea = sea_mask(args.run)
     mid = mid_month_sst(args.sst, lat, lon)
     run_sst, _ = monthly_climatology(args.run, first, last, "surface_temperature")
-    sst_error = float(np.max(np.abs(run_sst - curve_monthly_means(mid))[:, sea]))
+    start = first_calendar_year(args.run)
+    curve = curve_monthly_means(mid, range(start + first - 1, start + last))
+    sst_error = float(np.max(np.abs(run_sst - curve)[:, sea]))
     print("SST check: max |run's monthly-mean SST - the curve's| over sea = {:.4f} K".format(sst_error))
     if not sst_error <= args.sst_tolerance:
         raise SystemExit("the run's SST is not the curve of {} (off by {:.3f} K > {} K): "

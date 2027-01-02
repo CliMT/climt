@@ -104,3 +104,13 @@ def test_the_curve_is_dataocean_s(script, tmp_path):
     ocean = DataOcean(sst_dataset=str(src), compute_fluxes=False)
     may = interp_time(ocean._mid, datetime.datetime(2001, 5, 1))      # 1 May = day 120 = MONTH_STARTS[4]
     np.testing.assert_allclose(script.sst_curve(mid, [script.MONTH_STARTS[4]])[0], may.mean(), rtol=1e-12)
+
+
+def test_the_curve_s_monthly_means_count_leap_days_as_dataocean_does(script):
+    from climt._components.data_ocean._sst_interpolation import interp_time
+    for year in (2001, 2004):
+        start = datetime.datetime(year, 5, 1)
+        may = np.mean([interp_time(MID, start + datetime.timedelta(minutes=30 + 60 * h)) for h in range(31 * 24)], 0)
+        np.testing.assert_allclose(script.curve_monthly_means(MID, [year])[4], may, rtol=0, atol=1e-10)
+    # the leap year's May is one day later in the cycle
+    assert np.max(np.abs(script.curve_monthly_means(MID, [2004]) - script.curve_monthly_means(MID, [2001]))) > 1e-3
