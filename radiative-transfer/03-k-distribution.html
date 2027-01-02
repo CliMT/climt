@@ -99,7 +99,7 @@ div.csl-indent {
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-ec029c2d8dceeb3d498879caf5dfa666.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -336,7 +336,7 @@ window.Quarto = {
   </ul></li>
   <li><a href="#further-reading" id="toc-further-reading" class="nav-link" data-scroll-target="#further-reading">Further reading</a></li>
   </ul>
-<div class="quarto-alternate-notebooks"><h2>Notebooks</h2><ul><li><a href="k_distribution_demo-preview.html"><i class="bi bi-journal-code"></i>k-Distribution from Scratch</a></li></ul></div></nav>
+</nav>
     </div>
 <!-- main -->
 <main class="content" id="quarto-document-content">
@@ -396,7 +396,7 @@ Figure&nbsp;1: <strong>Figure 3.1</strong> — Sorted absorption coefficients (e
 <section id="the-code-in-climt" class="level2">
 <h2 class="anchored" data-anchor-id="the-code-in-climt">The code in climt</h2>
 <p>climt does not build k-distributions at runtime — they arrive in pre-computed netCDF files. The read path makes the data layout explicit:</p>
-<div id="7e1d5aea" class="cell" data-execution_count="1">
+<div id="012379c3" class="cell" data-execution_count="1">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> inspect</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt._components.cork.optics.correlated_k <span class="im">import</span> load_k_table</span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(inspect.getsource(load_k_table))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -462,7 +462,7 @@ Figure&nbsp;1: <strong>Figure 3.1</strong> — Sorted absorption coefficients (e
 <section id="hands-on-k-distribution-from-scratch" class="level2">
 <h2 class="anchored" data-anchor-id="hands-on-k-distribution-from-scratch">Hands-on: k-distribution from scratch</h2>
 </section>
-<section id="k-distribution-from-scratch" class="level1 quarto-embed-nb-cell">
+<section id="k-distribution-from-scratch" class="level1 quarto-embed-nb-cell" data-notebook="/home/runner/work/climt-docs/climt-docs/docs/radiative-transfer/k_distribution_demo.ipynb" data-notebook-title="k-Distribution from Scratch" data-notebook-cellid="cell-01">
 <h1>k-Distribution from Scratch</h1>
 <p>This notebook builds a k-distribution from scratch so you can see exactly what <code>climt</code>’s correlated-k tables contain.</p>
 <p>We start from a line-by-line (LBL) absorption spectrum over a 200 cm⁻¹ band, sort it into the <em>g</em>-space representation, apply Gaussian quadrature, and verify that the resulting band-averaged transmission matches the full LBL integral to better than <strong>2 % relative error</strong>.</p>
@@ -830,7 +830,7 @@ you just built by hand, pre-computed for every (T, p) grid node.</code></pre>
 </div>
 </div>
 </section>
-<a class="quarto-notebook-link" id="nblink-1" href="k_distribution_demo-preview.html#cell-01">Source: k-Distribution from Scratch</a></section>
+</section>
 <section id="further-reading" class="level2">
 <h2 class="anchored" data-anchor-id="further-reading">Further reading</h2>
 <ul>

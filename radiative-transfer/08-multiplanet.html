@@ -99,7 +99,7 @@ div.csl-indent {
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-40cd9bb16e81c53a65da4d2a95e5b683.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e2ed4cb165f6bbf640285a7122d6d658.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-ec029c2d8dceeb3d498879caf5dfa666.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -342,7 +342,7 @@ window.Quarto = {
   </ul></li>
   </ul></li>
   </ul>
-<div class="quarto-alternate-notebooks"><h2>Notebooks</h2><ul><li><a href="cork_vs_rrtmg-preview.html"><i class="bi bi-journal-code"></i>CORK vs RRTMG: Radiation Across Planets</a></li></ul></div></nav>
+</nav>
     </div>
 <!-- main -->
 <main class="content" id="quarto-document-content">
@@ -369,7 +369,7 @@ window.Quarto = {
 <p>Every radiation scheme makes hidden assumptions about planetary constants: gravitational acceleration <span class="math inline">\(g\)</span>, the molar mass of dry air, heat capacity, rotation rate. Hard-coded Earth values make reuse on other planets painful. climt routes all of these through sympl’s constants dictionary and exposes a <strong>profile-swap API</strong> that lets a single codebase run Earth, Mars, Titan, or a hot Jupiter without touching any component code.</p>
 <section id="the-api" class="level2">
 <h2 class="anchored" data-anchor-id="the-api">The API</h2>
-<div id="f9a1af0b" class="cell" data-execution_count="1">
+<div id="f6cff0c8" class="cell" data-execution_count="1">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> inspect</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt._core.atmospheric_properties <span class="im">import</span> load_atmospheric_properties</span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(inspect.getsource(load_atmospheric_properties))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -429,7 +429,7 @@ window.Quarto = {
 </code></pre>
 </div>
 </div>
-<div id="7693b2dc" class="cell" data-execution_count="2">
+<div id="f0cfddc5" class="cell" data-execution_count="2">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> inspect</span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt._core.atmospheric_properties <span class="im">import</span> reset_atmospheric_properties</span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(inspect.getsource(reset_atmospheric_properties))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -589,7 +589,7 @@ Current profile: mars (climt/_data/atmospheric_properties/mars.toml)</code></pre
 <section id="hands-on-cork-across-planets-and-against-rrtmg" class="level2">
 <h2 class="anchored" data-anchor-id="hands-on-cork-across-planets-and-against-rrtmg">Hands-on: CORK across planets, and against RRTMG</h2>
 </section>
-<section id="cork-vs-rrtmg-radiation-across-planets" class="level1 quarto-embed-nb-cell">
+<section id="cork-vs-rrtmg-radiation-across-planets" class="level1 quarto-embed-nb-cell" data-notebook="/home/runner/work/climt-docs/climt-docs/docs/radiative-transfer/cork_vs_rrtmg.ipynb" data-notebook-title="CORK vs RRTMG: Radiation Across Planets" data-notebook-cellid="cell-00-md">
 <h1>CORK vs RRTMG: Radiation Across Planets</h1>
 <p>This notebook demonstrates climt’s <strong>CORK</strong> radiation scheme (<code>CorkLongwaveRadiation</code>) in two contexts that bracket its design range:</p>
 <ol type="1">
@@ -988,7 +988,7 @@ CORK − RRTMG sfc DLR = +2.89 W/m²</code></pre>
 </table>
 </section>
 </section>
-<a class="quarto-notebook-link" id="nblink-1" href="cork_vs_rrtmg-preview.html#cell-00-md">Source: CORK vs RRTMG: Radiation Across Planets</a></section>
+</section>
 
 
 <!-- -->
