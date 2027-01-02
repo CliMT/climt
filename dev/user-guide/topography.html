@@ -109,6 +109,35 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   }
 }</script>
 
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
 
 </head>
 
@@ -318,6 +347,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/cloud_physics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cloud and rain, in columns and for a model that resolves clouds</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/tiedtke_forbes_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Clouds with ice: ECMWF’s scheme</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/dry_convective_adjustment.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Dry convective adjustment</span></a>
   </div>
@@ -332,6 +373,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <div class="sidebar-item-container"> 
   <a href="../user-guide/stable_boundary_layer.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Stable boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/ysu_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">YSU nonlocal boundary layer</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -472,6 +519,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
    
   <ul>
   <li><a href="#introduction" id="toc-introduction" class="nav-link active" data-scroll-target="#introduction">Introduction</a></li>
+  <li><a href="#ice-shelves" id="toc-ice-shelves" class="nav-link" data-scroll-target="#ice-shelves">Ice shelves</a></li>
   <li><a href="#bundled-data-source" id="toc-bundled-data-source" class="nav-link" data-scroll-target="#bundled-data-source">Bundled data source</a></li>
   <li><a href="#usage" id="toc-usage" class="nav-link" data-scroll-target="#usage">Usage</a></li>
   <li><a href="#source" id="toc-source" class="nav-link" data-scroll-target="#source">Source</a></li>
@@ -505,9 +553,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>For a realistic Earth circulation the dynamical core needs <strong>orography</strong> and the ice components need the present-day <strong>ice-sheet thickness</strong>. <code>climt</code> bundles both in a single boundary file, <code>climt/_data/topography/earth_topography_2deg.nc</code>, derived from one ETOPO 2022 ice-surface / bedrock DEM pair:</p>
 <ul>
 <li><strong><code>surface_geopotential</code></strong> (<code>m^2 s^-2</code>) = <em>g</em> × surface elevation, zeroed over ocean. This is the field the <a href="https://github.com/CliMT/gfs_dynamical_core">GFS dynamical core</a> reads (<code>set_topography</code>) to produce orographically-forced flow — mountain waves, blocking, monsoon circulations, storm tracks.</li>
-<li><strong><code>land_ice_thickness</code></strong> (<code>m</code>) = ice-surface minus bedrock elevation, clamped ≥ 0 and zeroed over ocean. Read by <a href="../user-guide/sea_land_ice.html"><code>SeaIce</code>/<code>LandIce</code></a> as the land ice-sheet state (Greenland ≈ 3 km, Antarctica ≈ 4 km).</li>
+<li><strong><code>land_ice_thickness</code></strong> (<code>m</code>) = ice-surface minus bedrock elevation, clamped ≥ 0 and zeroed over ocean. Read by <a href="../user-guide/sea_land_ice.html"><code>SeaIce</code>/<code>LandIce</code></a> as the land ice-sheet state (Greenland ≈ 3 km, Antarctica ≈ 4 km). Ice shelves float, see below.</li>
 </ul>
 <p>Both fields live on the <strong>same 2° grid as the <a href="../user-guide/land_mask.html">land mask</a></strong>, so sea/land/ice geography is mutually consistent across all three boundary files.</p>
+</section>
+<section id="ice-shelves" class="level2">
+<h2 class="anchored" data-anchor-id="ice-shelves">Ice shelves</h2>
+<p>Under a floating shelf, surface minus bedrock would count the sea water below the ice as ice. In the cells that the <a href="../user-guide/land_mask.html">land mask</a> takes from ETOPO (the Antarctic ice shelves, and some ice sheet beside them), a point is afloat where the bed is below sea level and the gap between surface and bed is larger than the thickness that floats with its surface at height <span class="math inline">\(h\)</span>,</p>
+<p><span class="math display">\[
+H = \frac{\rho_w}{\rho_w - \rho_i}\,h ,
+\]</span></p>
+<p>with <span class="math inline">\(\rho_i\)</span> = 916.7 and <span class="math inline">\(\rho_w\)</span> = 1026 kg m⁻³ (<code>density_of_ice</code> and <code>density_of_sea_water</code>). There the thickness is <span class="math inline">\(H\)</span>, 9.4 times the height; elsewhere it is surface minus bedrock. This gives 442 m in the middle of the Ross shelf (81° S, 185° E; surface minus bedrock is 672 m) and 1111 m at the back of the Ronne shelf (81° S, 303° E; 1493 m). It is somewhat too thick, because the snow on top holds air: each metre of air in it counts as 9.4 m of ice. In a cell that is partly open sea, height and thickness are means with 0 over the water.</p>
+<p>The other cells are as they were: where the floating edge of an ice sheet lies in a cell that Natural Earth has as land, the water below it still counts as ice.</p>
 </section>
 <section id="bundled-data-source" class="level2">
 <h2 class="anchored" data-anchor-id="bundled-data-source">Bundled data source</h2>
@@ -1042,53 +1099,77 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>  circulations, storm tracks.</span>
 <span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`land_ice_thickness`** (<span class="in">`m`</span>) = ice-surface minus bedrock elevation, clamped</span>
 <span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>  ≥ 0 and zeroed over ocean. Read by <span class="co">[</span><span class="ot">`SeaIce`/`LandIce`</span><span class="co">](sea_land_ice.qmd)</span> as</span>
-<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>  the land ice-sheet state (Greenland ≈ 3 km, Antarctica ≈ 4 km).</span>
-<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>Both fields live on the **same 2° grid as the [land mask](land_mask.qmd)**, so</span>
-<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>sea/land/ice geography is mutually consistent across all three boundary files.</span>
-<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a><span class="fu">## Bundled data source</span></span>
-<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|</span></span>
-<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Dataset** | NOAA NCEI **ETOPO 2022** Global Relief Model — *Ice Surface* and *Bedrock* versions <span class="pp">|</span></span>
-<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Provider** <span class="pp">|</span> NOAA National Centers for Environmental Information (NCEI) <span class="pp">|</span></span>
-<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Product page** <span class="pp">|</span> <span class="ot">&lt;https://www.ncei.noaa.gov/products/etopo-global-relief-model&gt;</span> <span class="pp">|</span></span>
-<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Native resolution** <span class="pp">|</span> 60 arc-second (~2 km) global; the full grids are ~900 MB each <span class="pp">|</span></span>
-<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **How it is bundled** <span class="pp">|</span> the 60″ tiles are read at ~0.25° over OPeNDAP (NCEI THREDDS) and area-averaged onto the 2° mask grid; ocean cells are identified from <span class="in">`earth_landmask_2deg.nc`</span> and zeroed so bathymetry never leaks into the orography or ice thickness <span class="pp">|</span></span>
-<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Format** <span class="pp">|</span> netCDF-3 classic (read here via xarray's <span class="in">`scipy`</span> engine) <span class="pp">|</span></span>
-<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Generator** <span class="pp">|</span> <span class="co">[</span><span class="ot">`scripts/build_topography.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/scripts/build_topography.py)</span> (re-downloads and rebuilds the file) <span class="pp">|</span></span>
-<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_geopotential`</span> uses *g* = 9.80665 m s⁻², matching <span class="in">`climt`</span>'s</span>
-<span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a><span class="in">`gravitational_acceleration`</span> constant.</span>
-<span id="cb2-39"><a href="#cb2-39" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a><span class="fu">## Usage</span></span>
-<span id="cb2-41"><a href="#cb2-41" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-42"><a href="#cb2-42" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`LandMask`</span><span class="co">](land_mask.qmd)</span> loads these fields for you by default — it</span>
-<span id="cb2-43"><a href="#cb2-43" aria-hidden="true" tabindex="-1"></a>bilinearly interpolates the bundled file onto the model grid and re-zeros both</span>
-<span id="cb2-44"><a href="#cb2-44" aria-hidden="true" tabindex="-1"></a>fields over ocean, alongside setting <span class="in">`area_type`</span>:</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>  the land ice-sheet state (Greenland ≈ 3 km, Antarctica ≈ 4 km). Ice shelves float,</span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>  see below.</span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>Both fields live on the **same 2° grid as the [land mask](land_mask.qmd)**, so</span>
+<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>sea/land/ice geography is mutually consistent across all three boundary files.</span>
+<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a><span class="fu">## Ice shelves</span></span>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>Under a floating shelf, surface minus bedrock would count the sea water below the</span>
+<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a>ice as ice. In the cells that the <span class="co">[</span><span class="ot">land mask</span><span class="co">](land_mask.qmd)</span> takes from ETOPO (the</span>
+<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>Antarctic ice shelves, and some ice sheet beside them), a point is afloat where the bed is</span>
+<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a>below sea level and the gap between surface and bed is larger than the thickness that</span>
+<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a>floats with its surface at height $h$,</span>
+<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a>H = \frac{\rho_w}{\rho_w - \rho_i}\,h ,</span>
+<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a>with $\rho_i$ = 916.7 and $\rho_w$ = 1026 kg m⁻³ (<span class="in">`density_of_ice`</span> and</span>
+<span id="cb2-39"><a href="#cb2-39" aria-hidden="true" tabindex="-1"></a><span class="in">`density_of_sea_water`</span>). There the thickness is $H$, 9.4 times the height; elsewhere it is surface</span>
+<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a>minus bedrock. This gives 442 m in the middle of the Ross shelf (81° S, 185° E; surface minus bedrock is 672 m) and</span>
+<span id="cb2-41"><a href="#cb2-41" aria-hidden="true" tabindex="-1"></a>1111 m at the back of the Ronne shelf (81° S, 303° E; 1493 m). It is</span>
+<span id="cb2-42"><a href="#cb2-42" aria-hidden="true" tabindex="-1"></a>somewhat too thick, because the snow on top holds air: each metre of air in it counts</span>
+<span id="cb2-43"><a href="#cb2-43" aria-hidden="true" tabindex="-1"></a>as 9.4 m of ice. In a cell that is partly open sea, height and thickness are means</span>
+<span id="cb2-44"><a href="#cb2-44" aria-hidden="true" tabindex="-1"></a>with 0 over the water.</span>
 <span id="cb2-45"><a href="#cb2-45" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-46"><a href="#cb2-46" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb2-47"><a href="#cb2-47" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb2-48"><a href="#cb2-48" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
-<span id="cb2-49"><a href="#cb2-49" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-50"><a href="#cb2-50" aria-hidden="true" tabindex="-1"></a>mask <span class="op">=</span> climt.LandMask()   <span class="co"># load_topography=True by default</span></span>
-<span id="cb2-51"><a href="#cb2-51" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([mask], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">128</span>, ny<span class="op">=</span><span class="dv">62</span>, nz<span class="op">=</span><span class="dv">30</span>))</span>
-<span id="cb2-52"><a href="#cb2-52" aria-hidden="true" tabindex="-1"></a>state.update(mask(state))</span>
-<span id="cb2-53"><a href="#cb2-53" aria-hidden="true" tabindex="-1"></a><span class="co"># state now carries area_type, surface_geopotential and land_ice_thickness</span></span>
-<span id="cb2-54"><a href="#cb2-54" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb2-55"><a href="#cb2-55" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-56"><a href="#cb2-56" aria-hidden="true" tabindex="-1"></a>To load a different topography (higher resolution, a palaeoclimate DEM, another</span>
-<span id="cb2-57"><a href="#cb2-57" aria-hidden="true" tabindex="-1"></a>planet) pass <span class="in">`topography_dataset=&lt;path or xarray.Dataset&gt;`</span> to <span class="in">`LandMask`</span>, or</span>
-<span id="cb2-58"><a href="#cb2-58" aria-hidden="true" tabindex="-1"></a>regenerate the bundled file from a different DEM via the generator. Set</span>
-<span id="cb2-59"><a href="#cb2-59" aria-hidden="true" tabindex="-1"></a><span class="in">`load_topography=False`</span> to leave the topographic fields untouched.</span>
+<span id="cb2-46"><a href="#cb2-46" aria-hidden="true" tabindex="-1"></a>The other cells are as they were: where the floating edge of an ice sheet lies in</span>
+<span id="cb2-47"><a href="#cb2-47" aria-hidden="true" tabindex="-1"></a>a cell that Natural Earth has as land, the water below it still counts as ice.</span>
+<span id="cb2-48"><a href="#cb2-48" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-49"><a href="#cb2-49" aria-hidden="true" tabindex="-1"></a><span class="fu">## Bundled data source</span></span>
+<span id="cb2-50"><a href="#cb2-50" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-51"><a href="#cb2-51" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb2-52"><a href="#cb2-52" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|</span></span>
+<span id="cb2-53"><a href="#cb2-53" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Dataset** | NOAA NCEI **ETOPO 2022** Global Relief Model — *Ice Surface* and *Bedrock* versions <span class="pp">|</span></span>
+<span id="cb2-54"><a href="#cb2-54" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Provider** <span class="pp">|</span> NOAA National Centers for Environmental Information (NCEI) <span class="pp">|</span></span>
+<span id="cb2-55"><a href="#cb2-55" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Product page** <span class="pp">|</span> <span class="ot">&lt;https://www.ncei.noaa.gov/products/etopo-global-relief-model&gt;</span> <span class="pp">|</span></span>
+<span id="cb2-56"><a href="#cb2-56" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Native resolution** <span class="pp">|</span> 60 arc-second (~2 km) global; the full grids are ~900 MB each <span class="pp">|</span></span>
+<span id="cb2-57"><a href="#cb2-57" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **How it is bundled** <span class="pp">|</span> the 60″ tiles are read at ~0.25° over OPeNDAP (NCEI THREDDS) and area-averaged onto the 2° mask grid; ocean cells are identified from <span class="in">`earth_landmask_2deg.nc`</span> and zeroed so bathymetry never leaks into the orography or ice thickness <span class="pp">|</span></span>
+<span id="cb2-58"><a href="#cb2-58" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Format** <span class="pp">|</span> netCDF-3 classic (read here via xarray's <span class="in">`scipy`</span> engine) <span class="pp">|</span></span>
+<span id="cb2-59"><a href="#cb2-59" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Generator** <span class="pp">|</span> <span class="co">[</span><span class="ot">`scripts/build_topography.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/scripts/build_topography.py)</span> (re-downloads and rebuilds the file) <span class="pp">|</span></span>
 <span id="cb2-60"><a href="#cb2-60" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-61"><a href="#cb2-61" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
-<span id="cb2-62"><a href="#cb2-62" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-63"><a href="#cb2-63" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Generator: <span class="co">[</span><span class="ot">`scripts/build_topography.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/scripts/build_topography.py)</span></span>
-<span id="cb2-64"><a href="#cb2-64" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`surface_geopotential`</span> consumer: <span class="co">[</span><span class="ot">`gfs_dynamical_core`</span><span class="co">](https://github.com/CliMT/gfs_dynamical_core)</span> (<span class="in">`set_topography`</span>)</span>
-<span id="cb2-65"><a href="#cb2-65" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`land_ice_thickness`</span> consumers: <span class="co">[</span><span class="ot">`SeaIce`/`LandIce`</span><span class="co">](sea_land_ice.qmd)</span></span>
-<span id="cb2-66"><a href="#cb2-66" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Field registrations: <span class="in">`climt/_core/initialization.py`</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-61"><a href="#cb2-61" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_geopotential`</span> uses *g* = 9.80665 m s⁻², matching <span class="in">`climt`</span>'s</span>
+<span id="cb2-62"><a href="#cb2-62" aria-hidden="true" tabindex="-1"></a><span class="in">`gravitational_acceleration`</span> constant.</span>
+<span id="cb2-63"><a href="#cb2-63" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-64"><a href="#cb2-64" aria-hidden="true" tabindex="-1"></a><span class="fu">## Usage</span></span>
+<span id="cb2-65"><a href="#cb2-65" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-66"><a href="#cb2-66" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`LandMask`</span><span class="co">](land_mask.qmd)</span> loads these fields for you by default — it</span>
+<span id="cb2-67"><a href="#cb2-67" aria-hidden="true" tabindex="-1"></a>bilinearly interpolates the bundled file onto the model grid and re-zeros both</span>
+<span id="cb2-68"><a href="#cb2-68" aria-hidden="true" tabindex="-1"></a>fields over ocean, alongside setting <span class="in">`area_type`</span>:</span>
+<span id="cb2-69"><a href="#cb2-69" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-70"><a href="#cb2-70" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb2-71"><a href="#cb2-71" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb2-72"><a href="#cb2-72" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_default_state, get_grid</span>
+<span id="cb2-73"><a href="#cb2-73" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-74"><a href="#cb2-74" aria-hidden="true" tabindex="-1"></a>mask <span class="op">=</span> climt.LandMask()   <span class="co"># load_topography=True by default</span></span>
+<span id="cb2-75"><a href="#cb2-75" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([mask], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">128</span>, ny<span class="op">=</span><span class="dv">62</span>, nz<span class="op">=</span><span class="dv">30</span>))</span>
+<span id="cb2-76"><a href="#cb2-76" aria-hidden="true" tabindex="-1"></a>state.update(mask(state))</span>
+<span id="cb2-77"><a href="#cb2-77" aria-hidden="true" tabindex="-1"></a><span class="co"># state now carries area_type, surface_geopotential and land_ice_thickness</span></span>
+<span id="cb2-78"><a href="#cb2-78" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb2-79"><a href="#cb2-79" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-80"><a href="#cb2-80" aria-hidden="true" tabindex="-1"></a>To load a different topography (higher resolution, a palaeoclimate DEM, another</span>
+<span id="cb2-81"><a href="#cb2-81" aria-hidden="true" tabindex="-1"></a>planet) pass <span class="in">`topography_dataset=&lt;path or xarray.Dataset&gt;`</span> to <span class="in">`LandMask`</span>, or</span>
+<span id="cb2-82"><a href="#cb2-82" aria-hidden="true" tabindex="-1"></a>regenerate the bundled file from a different DEM via the generator. Set</span>
+<span id="cb2-83"><a href="#cb2-83" aria-hidden="true" tabindex="-1"></a><span class="in">`load_topography=False`</span> to leave the topographic fields untouched.</span>
+<span id="cb2-84"><a href="#cb2-84" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-85"><a href="#cb2-85" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
+<span id="cb2-86"><a href="#cb2-86" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-87"><a href="#cb2-87" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Generator: <span class="co">[</span><span class="ot">`scripts/build_topography.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/scripts/build_topography.py)</span></span>
+<span id="cb2-88"><a href="#cb2-88" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`surface_geopotential`</span> consumer: <span class="co">[</span><span class="ot">`gfs_dynamical_core`</span><span class="co">](https://github.com/CliMT/gfs_dynamical_core)</span> (<span class="in">`set_topography`</span>)</span>
+<span id="cb2-89"><a href="#cb2-89" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`land_ice_thickness`</span> consumers: <span class="co">[</span><span class="ot">`SeaIce`/`LandIce`</span><span class="co">](sea_land_ice.qmd)</span></span>
+<span id="cb2-90"><a href="#cb2-90" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Field registrations: <span class="in">`climt/_core/initialization.py`</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

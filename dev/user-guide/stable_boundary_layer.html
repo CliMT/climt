@@ -366,6 +366,18 @@ window.Quarto = {
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/cloud_physics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cloud and rain, in columns and for a model that resolves clouds</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/tiedtke_forbes_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Clouds with ice: ECMWF’s scheme</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/dry_convective_adjustment.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Dry convective adjustment</span></a>
   </div>
@@ -380,6 +392,12 @@ window.Quarto = {
   <div class="sidebar-item-container"> 
   <a href="../user-guide/stable_boundary_layer.html" class="sidebar-item-text sidebar-link active">
  <span class="menu-text">Stable boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/ysu_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">YSU nonlocal boundary layer</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -601,7 +619,7 @@ F = 1 - \frac{b\,Ri}{1 + c\,\sqrt{|Ri|}}
 c = C^\ast\,l^2\,b\,\frac{\left[\left(\frac{z + \Delta z}{z}\right)^{1/3} - 1\right]^{3/2}}{z^{1/2}\,\Delta z^{3/2}}
 \]</span></p>
 <p>(eq. 24). <span class="math inline">\(C^\ast = 7.4\)</span> for momentum and <span class="math inline">\(5.3\)</span> for heat. For stable air the choice is discussed <a href="#the-stable-function">below</a>.</p>
-<p><strong>Time stepping.</strong> Heat (as dry static energy), humidity and both wind components are diffused with the implicit tridiagonal solver that <code>SimpleBoundaryLayer</code> uses. In <code>'bulk'</code> mode the surface flux depends on the unknown lowest-level value, so it goes into the first row of the matrix and is implicit as well. The surface-flux diagnostics are computed from the values after the solve. As a result, in <code>'bulk'</code> and <code>'external'</code> modes every column budget of enthalpy, water and momentum closes to round-off, and the tests check this. With <code>surface_fluxes=None</code> no drag is applied, and the stress diagnostics are advisory only: the bulk stress a separate surface component could apply. As in <code>SimpleBoundaryLayer</code>, the kinetic energy that drag and momentum diffusion remove (about <span class="math inline">\(\rho C_m U^3\)</span>, of order 1 W m⁻² at 10 m s⁻¹) is not returned as heat.</p>
+<p><strong>Time stepping.</strong> Heat (as dry static energy), humidity and both wind components are mixed by climt-fv’s implicit <code>mix_column</code>, as in <code>SimpleBoundaryLayer</code>. In <code>'bulk'</code> mode the surface flux depends on the unknown lowest-level value, so it goes into the first row of the matrix and is implicit as well. The surface-flux diagnostics are computed from the values after the solve. As a result, in <code>'bulk'</code> and <code>'external'</code> modes every column budget of enthalpy, water and momentum closes to round-off, and the tests check this. With <code>surface_fluxes=None</code> no drag is applied, and the stress diagnostics are advisory only: the bulk stress a separate surface component could apply. As in <code>SimpleBoundaryLayer</code>, the kinetic energy that drag and momentum diffusion remove (about <span class="math inline">\(\rho C_m U^3\)</span>, of order 1 W m⁻² at 10 m s⁻¹) is not returned as heat.</p>
 <section id="a-misprint-in-eq.-24" class="level3">
 <h3 class="anchored" data-anchor-id="a-misprint-in-eq.-24">A misprint in eq. 24</h3>
 <p>As printed, eq. 24 reads <span class="math inline">\((z + \Delta z/z)^{1/3}\)</span>. That adds a length to a number, so it cannot be right. The bracket has to be <span class="math inline">\(\left((z + \Delta z)/z\right)^{1/3}\)</span>, which is a pure number, and with it <span class="math inline">\(c\)</span> has the units eq. 14 needs. Shijil’s thesis (its eq. 2.20) and first code copied the misprint. Joy Monteiro’s revision of May 2026 corrected it, and this component uses the corrected form. The term affects only unstable air, so night-side results do not depend on it.</p>
@@ -790,14 +808,14 @@ K \approx \frac{l^2\,s^2}{2\,b'\,N},
 <td>gives <span class="math inline">\(K \approx 0.1\)</span> m² s⁻¹ in Earth’s free troposphere (<span class="math inline">\(N = 0.01\)</span> s⁻¹); <span class="math inline">\(3\times10^{-3}\)</span> gives about 1 m² s⁻¹ and a 4 K warmer night-side surface in the test</td>
 </tr>
 <tr class="even">
-<td><code>diffuse</code></td>
-<td><code>'dry_static_energy'</code></td>
-<td>as <code>SimpleBoundaryLayer</code></td>
-</tr>
-<tr class="odd">
 <td><code>report_air_response</code></td>
 <td><code>False</code></td>
 <td>with <code>surface_fluxes="external"</code>, also report <span class="math inline">\(R\)</span> (see <a href="../user-guide/surface_coupling.html">coupling</a>)</td>
+</tr>
+<tr class="odd">
+<td><code>friction_heating</code></td>
+<td><code>False</code></td>
+<td><code>True</code> warms the air by the kinetic energy that the mixing and the drag take from the wind, so that the column’s energy changes by the surface’s fluxes alone</td>
 </tr>
 <tr class="even">
 <td><code>diagnostics</code></td>
@@ -841,7 +859,7 @@ K \approx \frac{l^2\,s^2}{2\,b'\,N},
 </section>
 <section id="jax" class="level2">
 <h2 class="anchored" data-anchor-id="jax">JAX</h2>
-<p><code>StableBoundaryLayer.array_call</code> dispatches automatically to its JAX kernel (<code>climt._components.stable_boundary_layer.kernels_jax</code>) whenever any value in the input state is a JAX array. Every option is supported on JAX: all three <code>surface_fluxes</code> modes (<code>'bulk'</code>, <code>'external'</code>, <code>None</code>), both <code>diffuse</code> settings (<code>'dry_static_energy'</code>, <code>'temperature'</code>) and both <code>stable_function</code> forms (<code>'long_tail'</code>, <code>'louis1979'</code>). The JAX path is 64-bit only (<code>jax.config.update("jax_enable_x64", True)</code>) and works under <code>jax.jit</code> and <code>jax.grad</code>.</p>
+<p><code>StableBoundaryLayer.array_call</code> dispatches automatically to its JAX kernel (<code>climt._components.stable_boundary_layer.kernels_jax</code>) whenever any value in the input state is a JAX array. Every option is supported on JAX: all three <code>surface_fluxes</code> modes (<code>'bulk'</code>, <code>'external'</code>, <code>None</code>) and both <code>stable_function</code> forms (<code>'long_tail'</code>, <code>'louis1979'</code>). The JAX path is 64-bit only (<code>jax.config.update("jax_enable_x64", True)</code>) and works under <code>jax.jit</code> and <code>jax.grad</code>.</p>
 </section>
 <section id="references" class="level2">
 
@@ -1415,8 +1433,8 @@ Viterbo, Pedro, Anton C. M. Beljaars, Jean-François Mahfouf, and João Teixeira
 <span id="cb2-93"><a href="#cb2-93" aria-hidden="true" tabindex="-1"></a>choice is discussed <span class="co">[</span><span class="ot">below</span><span class="co">](#the-stable-function)</span>.</span>
 <span id="cb2-94"><a href="#cb2-94" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-95"><a href="#cb2-95" aria-hidden="true" tabindex="-1"></a>**Time stepping.** Heat (as dry static energy), humidity and both wind</span>
-<span id="cb2-96"><a href="#cb2-96" aria-hidden="true" tabindex="-1"></a>components are diffused with the implicit tridiagonal solver that</span>
-<span id="cb2-97"><a href="#cb2-97" aria-hidden="true" tabindex="-1"></a><span class="in">`SimpleBoundaryLayer`</span> uses. In <span class="in">`'bulk'`</span> mode the surface flux depends on the</span>
+<span id="cb2-96"><a href="#cb2-96" aria-hidden="true" tabindex="-1"></a>components are mixed by climt-fv's implicit <span class="in">`mix_column`</span>, as in</span>
+<span id="cb2-97"><a href="#cb2-97" aria-hidden="true" tabindex="-1"></a><span class="in">`SimpleBoundaryLayer`</span>. In <span class="in">`'bulk'`</span> mode the surface flux depends on the</span>
 <span id="cb2-98"><a href="#cb2-98" aria-hidden="true" tabindex="-1"></a>unknown lowest-level value, so it goes into the first row of the matrix and is</span>
 <span id="cb2-99"><a href="#cb2-99" aria-hidden="true" tabindex="-1"></a>implicit as well. The surface-flux diagnostics are computed from the values</span>
 <span id="cb2-100"><a href="#cb2-100" aria-hidden="true" tabindex="-1"></a>after the solve. As a result, in <span class="in">`'bulk'`</span> and <span class="in">`'external'`</span> modes every column</span>
@@ -1590,8 +1608,8 @@ Viterbo, Pedro, Anton C. M. Beljaars, Jean-François Mahfouf, and João Teixeira
 <span id="cb2-268"><a href="#cb2-268" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`asymptotic_mixing_length`</span> ($\lambda$) <span class="pp">|</span> 100 m <span class="pp">|</span> Blackadar; Louis <span class="pp">|</span></span>
 <span id="cb2-269"><a href="#cb2-269" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`gustiness`</span> ($w_g$) <span class="pp">|</span> 1 m s⁻¹ <span class="pp">|</span> keeps calm-air exchange finite; added in quadrature <span class="pp">|</span></span>
 <span id="cb2-270"><a href="#cb2-270" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`minimum_shear`</span> ($s_{\min}$) <span class="pp">|</span> 10⁻³ s⁻¹ <span class="pp">|</span> gives $K \approx 0.1$ m² s⁻¹ in Earth's free troposphere ($N = 0.01$ s⁻¹); $3\times10^{-3}$ gives about 1 m² s⁻¹ and a 4 K warmer night-side surface in the test <span class="pp">|</span></span>
-<span id="cb2-271"><a href="#cb2-271" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`diffuse`</span> <span class="pp">|</span> <span class="in">`'dry_static_energy'`</span> <span class="pp">|</span> as <span class="in">`SimpleBoundaryLayer`</span> <span class="pp">|</span></span>
-<span id="cb2-272"><a href="#cb2-272" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`report_air_response`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> with <span class="in">`surface_fluxes="external"`</span>, also report $R$ (see <span class="co">[</span><span class="ot">coupling</span><span class="co">](surface_coupling.qmd)</span>) <span class="pp">|</span></span>
+<span id="cb2-271"><a href="#cb2-271" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`report_air_response`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> with <span class="in">`surface_fluxes="external"`</span>, also report $R$ (see <span class="co">[</span><span class="ot">coupling</span><span class="co">](surface_coupling.qmd)</span>) <span class="pp">|</span></span>
+<span id="cb2-272"><a href="#cb2-272" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`friction_heating`</span> <span class="pp">|</span> <span class="in">`False`</span> <span class="pp">|</span> <span class="in">`True`</span> warms the air by the kinetic energy that the mixing and the drag take from the wind, so that the column's energy changes by the surface's fluxes alone <span class="pp">|</span></span>
 <span id="cb2-273"><a href="#cb2-273" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`diagnostics`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> defaults to <span class="in">`[LouisDrag(...)]`</span> built with this component's Louis constants and <span class="in">`gustiness`</span>; pass <span class="in">`diagnostics=[]`</span> to read drag coefficients from <span class="in">`state`</span> <span class="pp">|</span></span>
 <span id="cb2-274"><a href="#cb2-274" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-275"><a href="#cb2-275" aria-hidden="true" tabindex="-1"></a>The roughness length $z_0$ is no longer a constructor keyword: it is read from</span>
@@ -1649,13 +1667,12 @@ Viterbo, Pedro, Anton C. M. Beljaars, Jean-François Mahfouf, and João Teixeira
 <span id="cb2-327"><a href="#cb2-327" aria-hidden="true" tabindex="-1"></a><span class="in">`StableBoundaryLayer.array_call`</span> dispatches automatically to its JAX kernel</span>
 <span id="cb2-328"><a href="#cb2-328" aria-hidden="true" tabindex="-1"></a>(<span class="in">`climt._components.stable_boundary_layer.kernels_jax`</span>) whenever any value in</span>
 <span id="cb2-329"><a href="#cb2-329" aria-hidden="true" tabindex="-1"></a>the input state is a JAX array. Every option is supported on JAX: all three</span>
-<span id="cb2-330"><a href="#cb2-330" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_fluxes`</span> modes (<span class="in">`'bulk'`</span>, <span class="in">`'external'`</span>, <span class="in">`None`</span>), both <span class="in">`diffuse`</span></span>
-<span id="cb2-331"><a href="#cb2-331" aria-hidden="true" tabindex="-1"></a>settings (<span class="in">`'dry_static_energy'`</span>, <span class="in">`'temperature'`</span>) and both <span class="in">`stable_function`</span></span>
-<span id="cb2-332"><a href="#cb2-332" aria-hidden="true" tabindex="-1"></a>forms (<span class="in">`'long_tail'`</span>, <span class="in">`'louis1979'`</span>). The JAX path is 64-bit only</span>
-<span id="cb2-333"><a href="#cb2-333" aria-hidden="true" tabindex="-1"></a>(<span class="in">`jax.config.update("jax_enable_x64", True)`</span>) and works under <span class="in">`jax.jit`</span> and</span>
-<span id="cb2-334"><a href="#cb2-334" aria-hidden="true" tabindex="-1"></a><span class="in">`jax.grad`</span>.</span>
-<span id="cb2-335"><a href="#cb2-335" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-336"><a href="#cb2-336" aria-hidden="true" tabindex="-1"></a><span class="fu">## References</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-330"><a href="#cb2-330" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_fluxes`</span> modes (<span class="in">`'bulk'`</span>, <span class="in">`'external'`</span>, <span class="in">`None`</span>) and both <span class="in">`stable_function`</span></span>
+<span id="cb2-331"><a href="#cb2-331" aria-hidden="true" tabindex="-1"></a>forms (<span class="in">`'long_tail'`</span>, <span class="in">`'louis1979'`</span>). The JAX path is 64-bit only</span>
+<span id="cb2-332"><a href="#cb2-332" aria-hidden="true" tabindex="-1"></a>(<span class="in">`jax.config.update("jax_enable_x64", True)`</span>) and works under <span class="in">`jax.jit`</span> and</span>
+<span id="cb2-333"><a href="#cb2-333" aria-hidden="true" tabindex="-1"></a><span class="in">`jax.grad`</span>.</span>
+<span id="cb2-334"><a href="#cb2-334" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-335"><a href="#cb2-335" aria-hidden="true" tabindex="-1"></a><span class="fu">## References</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

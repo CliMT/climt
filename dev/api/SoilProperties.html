@@ -195,6 +195,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>SoilProperties()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Derive bare-soil physical properties from the CF <code>soil_type</code> state field.</p>
 <p>Maps each grid cell’s categorical <code>soil_type</code> (<code>"clay"</code> or <code>"sand"</code>) to its hydraulic, thermal, radiative, and roughness properties in :data:<code>SOIL_TYPES</code>. Raises :class:<code>ValueError</code> if any cell has an unknown <code>soil_type</code>.</p>
+<p><code>soil_type</code> is a NumPy string array whatever the state’s backend, and so are the properties NumPy arrays: under JAX they are constants.</p>
 
 
 <!-- -->
@@ -664,7 +665,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>Maps each grid cell's categorical ``soil_type<span class="in">`` (``</span>"clay"`` or ``"sand"``)</span>
 <span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>to its hydraulic, thermal, radiative, and roughness properties in</span>
 <span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="sc">:data:</span><span class="in">`SOIL_TYPES`</span>. Raises <span class="sc">:class:</span><span class="in">`ValueError`</span> if any cell has an unknown</span>
-<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>``soil_type``.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>``soil_type``.</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>``soil_type`` is a NumPy string array whatever the state's backend, and so</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>are the properties NumPy arrays: under JAX they are constants.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

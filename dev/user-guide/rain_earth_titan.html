@@ -366,6 +366,18 @@ window.Quarto = {
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/cloud_physics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cloud and rain, in columns and for a model that resolves clouds</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/tiedtke_forbes_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Clouds with ice: ECMWF’s scheme</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/dry_convective_adjustment.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Dry convective adjustment</span></a>
   </div>
@@ -380,6 +392,12 @@ window.Quarto = {
   <div class="sidebar-item-container"> 
   <a href="../user-guide/stable_boundary_layer.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Stable boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/ysu_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">YSU nonlocal boundary layer</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -780,7 +798,7 @@ w = \sqrt{\frac{4\,\Delta\rho\, g\, D}{3\,\rho_a C_D}} .
 </table>
 <p>These numbers check out against measurements and earlier work:</p>
 <ul>
-<li><strong>Earth:</strong> within 5% of the measured speeds <span class="citation" data-cites="gunn1949">(<a href="#ref-gunn1949" role="doc-biblioref">Gunn and Kinzer 1949</a>)</span>.</li>
+<li><strong>Earth:</strong> 1 to 6% below the measured speeds of drops from 0.5 to 5 mm <span class="citation" data-cites="gunn1949">(<a href="#ref-gunn1949" role="doc-biblioref">Gunn and Kinzer 1949</a>)</span>.</li>
 <li><strong>Titan:</strong> the 9 mm drop’s 1.48 m/s agrees with <span class="citation" data-cites="lorenz1993">Lorenz (<a href="#ref-lorenz1993" role="doc-biblioref">1993</a>)</span>, who gives 1.6 m/s for the largest drops.</li>
 <li><strong>Bulk value:</strong> averaged over the drop masses of a Marshall–Palmer distribution <span class="citation" data-cites="marshall1948">(<a href="#ref-marshall1948" role="doc-biblioref">Marshall and Palmer 1948</a>)</span> carrying 10 kg m⁻² h⁻¹, <span class="math inline">\(\omega\)</span> is 53 Pa/s on Earth, against Emanuel’s <code>OMTRAIN</code> = 50 Pa/s, and 6.6–8.5 Pa/s on Titan.</li>
 </ul>
@@ -1023,6 +1041,7 @@ e_s(T) = p_r \left(\frac{T}{T_r}\right)^{(c_{pv}-c_l)/R_v}
 <li>the comparison with Emanuel’s coefficient;</li>
 <li>single-drop fall distances.</li>
 </ul>
+<p>The drops themselves are in <code>climt._core.raindrops</code>, which <a href="../user-guide/cloud_physics.html">cloud and rain for a model that resolves clouds</a> uses too.</p>
 <p>It estimates diffusivities by the method of <span class="citation" data-cites="fuller1966">Fuller et al. (<a href="#ref-fuller1966" role="doc-biblioref">1966</a>)</span>. The near-surface values of the gas properties of N₂ at 92 K are good to about ±10%. <code>tests/test_condensible_thermodynamics.py</code> checks the derived thermodynamics and the fall-speed defaults.</p>
 </section>
 <section id="references" class="level2">
@@ -1660,7 +1679,7 @@ Wang, Chia C., Sushil K. Atreya, and Ruth Signorell. 2010. <span>“Evidence for
 <span id="cb1-126"><a href="#cb1-126" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-127"><a href="#cb1-127" aria-hidden="true" tabindex="-1"></a>These numbers check out against measurements and earlier work:</span>
 <span id="cb1-128"><a href="#cb1-128" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-129"><a href="#cb1-129" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Earth:** within 5% of the measured speeds <span class="co">[</span><span class="ot">@gunn1949</span><span class="co">]</span>.</span>
+<span id="cb1-129"><a href="#cb1-129" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Earth:** 1 to 6% below the measured speeds of drops from 0.5 to 5 mm <span class="co">[</span><span class="ot">@gunn1949</span><span class="co">]</span>.</span>
 <span id="cb1-130"><a href="#cb1-130" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Titan:** the 9 mm drop's 1.48 m/s agrees with @lorenz1993, who gives 1.6 m/s for the largest drops.</span>
 <span id="cb1-131"><a href="#cb1-131" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Bulk value:** averaged over the drop masses of a Marshall–Palmer distribution <span class="co">[</span><span class="ot">@marshall1948</span><span class="co">]</span> carrying 10 kg m⁻² h⁻¹, $\omega$ is 53 Pa/s on Earth, against Emanuel's <span class="in">`OMTRAIN`</span> = 50 Pa/s, and 6.6–8.5 Pa/s on Titan.</span>
 <span id="cb1-132"><a href="#cb1-132" aria-hidden="true" tabindex="-1"></a></span>
@@ -1915,15 +1934,18 @@ Wang, Chia C., Sushil K. Atreya, and Ruth Signorell. 2010. <span>“Evidence for
 <span id="cb1-381"><a href="#cb1-381" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>the comparison with Emanuel's coefficient;</span>
 <span id="cb1-382"><a href="#cb1-382" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>single-drop fall distances.</span>
 <span id="cb1-383"><a href="#cb1-383" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-384"><a href="#cb1-384" aria-hidden="true" tabindex="-1"></a>It estimates diffusivities by the method of @fuller1966. The near-surface</span>
-<span id="cb1-385"><a href="#cb1-385" aria-hidden="true" tabindex="-1"></a>values of the gas properties of N₂ at 92 K are good to about ±10%.</span>
-<span id="cb1-386"><a href="#cb1-386" aria-hidden="true" tabindex="-1"></a><span class="in">`tests/test_condensible_thermodynamics.py`</span> checks the derived thermodynamics</span>
-<span id="cb1-387"><a href="#cb1-387" aria-hidden="true" tabindex="-1"></a>and the fall-speed defaults.</span>
-<span id="cb1-388"><a href="#cb1-388" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-389"><a href="#cb1-389" aria-hidden="true" tabindex="-1"></a><span class="fu">## References</span></span>
-<span id="cb1-390"><a href="#cb1-390" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-391"><a href="#cb1-391" aria-hidden="true" tabindex="-1"></a>::: {#refs}</span>
-<span id="cb1-392"><a href="#cb1-392" aria-hidden="true" tabindex="-1"></a>:::</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb1-384"><a href="#cb1-384" aria-hidden="true" tabindex="-1"></a>The drops themselves are in <span class="in">`climt._core.raindrops`</span>, which</span>
+<span id="cb1-385"><a href="#cb1-385" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">cloud and rain for a model that resolves clouds</span><span class="co">](cloud_physics.qmd)</span> uses too.</span>
+<span id="cb1-386"><a href="#cb1-386" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-387"><a href="#cb1-387" aria-hidden="true" tabindex="-1"></a>It estimates diffusivities by the method of @fuller1966. The near-surface</span>
+<span id="cb1-388"><a href="#cb1-388" aria-hidden="true" tabindex="-1"></a>values of the gas properties of N₂ at 92 K are good to about ±10%.</span>
+<span id="cb1-389"><a href="#cb1-389" aria-hidden="true" tabindex="-1"></a><span class="in">`tests/test_condensible_thermodynamics.py`</span> checks the derived thermodynamics</span>
+<span id="cb1-390"><a href="#cb1-390" aria-hidden="true" tabindex="-1"></a>and the fall-speed defaults.</span>
+<span id="cb1-391"><a href="#cb1-391" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-392"><a href="#cb1-392" aria-hidden="true" tabindex="-1"></a><span class="fu">## References</span></span>
+<span id="cb1-393"><a href="#cb1-393" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-394"><a href="#cb1-394" aria-hidden="true" tabindex="-1"></a>::: {#refs}</span>
+<span id="cb1-395"><a href="#cb1-395" aria-hidden="true" tabindex="-1"></a>:::</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

@@ -264,6 +264,7 @@ window.Quarto = {
 <ul>
 <li><a href="../user-guide/simple_boundary_layer.html">SimpleBoundaryLayer</a> — Frierson et al.&nbsp;(2006) boundary layer and bulk surface fluxes</li>
 <li><a href="../user-guide/stable_boundary_layer.html">StableBoundaryLayer</a> — Louis (1979) boundary layer with long-tailed stability function</li>
+<li><a href="../user-guide/ysu_boundary_layer.html">YSUBoundaryLayer</a> — Hong et al.&nbsp;(2006) nonlocal boundary layer, for heated surfaces (NumPy &amp; JAX), and <code>YSUBoundaryLayerFortran</code>, the original code</li>
 <li><a href="../user-guide/simple_physics.html">SimplePhysics</a> — Reed &amp; Jablonowski (2012) simple-physics package</li>
 </ul>
 <section id="drag-laws" class="level2">
@@ -285,7 +286,7 @@ window.Quarto = {
 </tr>
 <tr class="even">
 <td><a href="../api/LouisDrag.html"><code>LouisDrag</code></a></td>
-<td><a href="../user-guide/stable_boundary_layer.html"><code>StableBoundaryLayer</code></a></td>
+<td><a href="../user-guide/stable_boundary_layer.html"><code>StableBoundaryLayer</code></a>, <a href="../user-guide/ysu_boundary_layer.html"><code>YSUBoundaryLayer</code></a></td>
 <td>Louis (1979) bulk drag using <code>state["surface_roughness_length"]</code> (NumPy &amp; JAX)</td>
 </tr>
 <tr class="odd">
@@ -811,38 +812,39 @@ window.Quarto = {
 <span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="co">[</span><span class="ot">SimpleBoundaryLayer</span><span class="co">](simple_boundary_layer.qmd)</span> — Frierson et al. (2006) boundary layer and bulk surface fluxes</span>
 <span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="co">[</span><span class="ot">StableBoundaryLayer</span><span class="co">](stable_boundary_layer.qmd)</span> — Louis (1979) boundary layer with long-tailed stability function</span>
-<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="co">[</span><span class="ot">SimplePhysics</span><span class="co">](simple_physics.qmd)</span> — Reed &amp; Jablonowski (2012) simple-physics package</span>
-<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a><span class="fu">## Drag laws {#drag-laws}</span></span>
-<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a>Surface drag coefficients (<span class="in">`surface_drag_coefficient_for_momentum_in_air`</span> and</span>
-<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_drag_coefficient_for_heat_in_air`</span>) are standalone</span>
-<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a><span class="in">`DiagnosticComponent`</span> classes passed via each consumer's <span class="in">`diagnostics=`</span> keyword.</span>
-<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a>Every bulk surface flux, conductance, derivative, and stress routes through</span>
-<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a><span class="in">`climt._core.surface_fluxes`</span>, where <span class="in">`bulk_coefficient`</span> has no default.</span>
-<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Drag law component <span class="pp">|</span> Default owner(s) <span class="pp">|</span> Notes <span class="pp">|</span></span>
-<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
-<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">`SurfaceLayerDrag`</span><span class="co">](../api/SurfaceLayerDrag.qmd)</span> <span class="pp">|</span> <span class="co">[</span><span class="ot">`SecondBEST`</span><span class="co">](second_best.qmd)</span>, <span class="co">[</span><span class="ot">`SurfaceLayerDiagnostics`</span><span class="co">](../api/SurfaceLayerDiagnostics.qmd)</span> <span class="pp">|</span> BEST stability-dependent drag using <span class="in">`state["surface_roughness_length"]`</span> <span class="pp">|</span></span>
-<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">`LouisDrag`</span><span class="co">](../api/LouisDrag.qmd)</span> <span class="pp">|</span> <span class="co">[</span><span class="ot">`StableBoundaryLayer`</span><span class="co">](stable_boundary_layer.qmd)</span> <span class="pp">|</span> Louis (1979) bulk drag using <span class="in">`state["surface_roughness_length"]`</span> (NumPy &amp; JAX) <span class="pp">|</span></span>
-<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">`FriersonDrag`</span><span class="co">](../api/FriersonDrag.qmd)</span> <span class="pp">|</span> <span class="co">[</span><span class="ot">`SimpleBoundaryLayer`</span><span class="co">](simple_boundary_layer.qmd)</span> <span class="pp">|</span> Frierson et al. (2006) drag ($C_m = C_h$) using <span class="in">`state["surface_roughness_length"]`</span> <span class="pp">|</span></span>
-<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">`ConstantDrag`</span><span class="co">](../api/ConstantDrag.qmd)</span> <span class="pp">|</span> <span class="co">[</span><span class="ot">`BucketHydrology`</span><span class="co">](bucket_hydrology.qmd)</span>, <span class="in">`DataOcean`</span>, <span class="in">`LandIceSurface`</span>, <span class="in">`ThicknessDistributionSeaIce`</span>, <span class="in">`CoupledSurface`</span> bulk fluxes <span class="pp">|</span> Writes <span class="in">`surface_drag_coefficient_for_heat_in_air`</span> = 0.0011 (the registry default) everywhere; each owner uses its own and does not report it, so the state keeps the boundary layer's drag <span class="pp">|</span></span>
-<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">`ReedJablonowskiDrag`</span><span class="co">](../api/ReedJablonowskiDrag.qmd)</span> <span class="pp">|</span> <span class="co">[</span><span class="ot">`SimplePhysics`</span><span class="co">](simple_physics.qmd)</span> <span class="pp">|</span> Holds the four Reed &amp; Jablonowski (2012) drag keywords <span class="pp">|</span></span>
-<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a>Pass <span class="in">`diagnostics=[]`</span> to any of these consumers to read drag coefficients from</span>
-<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a><span class="in">`state`</span> instead of recomputing them. Companion bare-soil and albedo diagnostics</span>
-<span id="cb1-55"><a href="#cb1-55" aria-hidden="true" tabindex="-1"></a>live in <span class="co">[</span><span class="ot">`SoilProperties`</span><span class="co">](../api/SoilProperties.qmd)</span>,</span>
-<span id="cb1-56"><a href="#cb1-56" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`BareSoilAlbedo`</span><span class="co">](../api/BareSoilAlbedo.qmd)</span>, and</span>
-<span id="cb1-57"><a href="#cb1-57" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`MonthlyAlbedo`</span><span class="co">](../api/MonthlyAlbedo.qmd)</span>.</span>
-<span id="cb1-58"><a href="#cb1-58" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-59"><a href="#cb1-59" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
-<span id="cb1-60"><a href="#cb1-60" aria-hidden="true" tabindex="-1"></a><span class="fu">## Two writers of drag coefficients</span></span>
-<span id="cb1-61"><a href="#cb1-61" aria-hidden="true" tabindex="-1"></a>When two components report the drag coefficients in one run (for example, a</span>
-<span id="cb1-62"><a href="#cb1-62" aria-hidden="true" tabindex="-1"></a>boundary layer with <span class="in">`LouisDrag`</span> and <span class="in">`SecondBEST`</span> with <span class="in">`SurfaceLayerDrag`</span>),</span>
-<span id="cb1-63"><a href="#cb1-63" aria-hidden="true" tabindex="-1"></a><span class="in">`state.update`</span> keeps whichever ran last, while each component always uses its</span>
-<span id="cb1-64"><a href="#cb1-64" aria-hidden="true" tabindex="-1"></a>own <span class="in">`diagnostics=`</span> list's drag. To have a single component own the drag</span>
-<span id="cb1-65"><a href="#cb1-65" aria-hidden="true" tabindex="-1"></a>diagnostics in <span class="in">`state`</span>, pass <span class="in">`diagnostics=[]`</span> to the other consumer(s).</span>
-<span id="cb1-66"><a href="#cb1-66" aria-hidden="true" tabindex="-1"></a>:::</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="co">[</span><span class="ot">YSUBoundaryLayer</span><span class="co">](ysu_boundary_layer.qmd)</span> — Hong et al. (2006) nonlocal boundary layer, for heated surfaces (NumPy &amp; JAX), and <span class="in">`YSUBoundaryLayerFortran`</span>, the original code</span>
+<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="co">[</span><span class="ot">SimplePhysics</span><span class="co">](simple_physics.qmd)</span> — Reed &amp; Jablonowski (2012) simple-physics package</span>
+<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a><span class="fu">## Drag laws {#drag-laws}</span></span>
+<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a>Surface drag coefficients (<span class="in">`surface_drag_coefficient_for_momentum_in_air`</span> and</span>
+<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a><span class="in">`surface_drag_coefficient_for_heat_in_air`</span>) are standalone</span>
+<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a><span class="in">`DiagnosticComponent`</span> classes passed via each consumer's <span class="in">`diagnostics=`</span> keyword.</span>
+<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a>Every bulk surface flux, conductance, derivative, and stress routes through</span>
+<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a><span class="in">`climt._core.surface_fluxes`</span>, where <span class="in">`bulk_coefficient`</span> has no default.</span>
+<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Drag law component <span class="pp">|</span> Default owner(s) <span class="pp">|</span> Notes <span class="pp">|</span></span>
+<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|</span></span>
+<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">`SurfaceLayerDrag`</span><span class="co">](../api/SurfaceLayerDrag.qmd)</span> <span class="pp">|</span> <span class="co">[</span><span class="ot">`SecondBEST`</span><span class="co">](second_best.qmd)</span>, <span class="co">[</span><span class="ot">`SurfaceLayerDiagnostics`</span><span class="co">](../api/SurfaceLayerDiagnostics.qmd)</span> <span class="pp">|</span> BEST stability-dependent drag using <span class="in">`state["surface_roughness_length"]`</span> <span class="pp">|</span></span>
+<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">`LouisDrag`</span><span class="co">](../api/LouisDrag.qmd)</span> <span class="pp">|</span> <span class="co">[</span><span class="ot">`StableBoundaryLayer`</span><span class="co">](stable_boundary_layer.qmd)</span>, <span class="co">[</span><span class="ot">`YSUBoundaryLayer`</span><span class="co">](ysu_boundary_layer.qmd)</span> <span class="pp">|</span> Louis (1979) bulk drag using <span class="in">`state["surface_roughness_length"]`</span> (NumPy &amp; JAX) <span class="pp">|</span></span>
+<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">`FriersonDrag`</span><span class="co">](../api/FriersonDrag.qmd)</span> <span class="pp">|</span> <span class="co">[</span><span class="ot">`SimpleBoundaryLayer`</span><span class="co">](simple_boundary_layer.qmd)</span> <span class="pp">|</span> Frierson et al. (2006) drag ($C_m = C_h$) using <span class="in">`state["surface_roughness_length"]`</span> <span class="pp">|</span></span>
+<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">`ConstantDrag`</span><span class="co">](../api/ConstantDrag.qmd)</span> <span class="pp">|</span> <span class="co">[</span><span class="ot">`BucketHydrology`</span><span class="co">](bucket_hydrology.qmd)</span>, <span class="in">`DataOcean`</span>, <span class="in">`LandIceSurface`</span>, <span class="in">`ThicknessDistributionSeaIce`</span>, <span class="in">`CoupledSurface`</span> bulk fluxes <span class="pp">|</span> Writes <span class="in">`surface_drag_coefficient_for_heat_in_air`</span> = 0.0011 (the registry default) everywhere; each owner uses its own and does not report it, so the state keeps the boundary layer's drag <span class="pp">|</span></span>
+<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="co">[</span><span class="ot">`ReedJablonowskiDrag`</span><span class="co">](../api/ReedJablonowskiDrag.qmd)</span> <span class="pp">|</span> <span class="co">[</span><span class="ot">`SimplePhysics`</span><span class="co">](simple_physics.qmd)</span> <span class="pp">|</span> Holds the four Reed &amp; Jablonowski (2012) drag keywords <span class="pp">|</span></span>
+<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a>Pass <span class="in">`diagnostics=[]`</span> to any of these consumers to read drag coefficients from</span>
+<span id="cb1-55"><a href="#cb1-55" aria-hidden="true" tabindex="-1"></a><span class="in">`state`</span> instead of recomputing them. Companion bare-soil and albedo diagnostics</span>
+<span id="cb1-56"><a href="#cb1-56" aria-hidden="true" tabindex="-1"></a>live in <span class="co">[</span><span class="ot">`SoilProperties`</span><span class="co">](../api/SoilProperties.qmd)</span>,</span>
+<span id="cb1-57"><a href="#cb1-57" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`BareSoilAlbedo`</span><span class="co">](../api/BareSoilAlbedo.qmd)</span>, and</span>
+<span id="cb1-58"><a href="#cb1-58" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">`MonthlyAlbedo`</span><span class="co">](../api/MonthlyAlbedo.qmd)</span>.</span>
+<span id="cb1-59"><a href="#cb1-59" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-60"><a href="#cb1-60" aria-hidden="true" tabindex="-1"></a>::: {.callout-warning}</span>
+<span id="cb1-61"><a href="#cb1-61" aria-hidden="true" tabindex="-1"></a><span class="fu">## Two writers of drag coefficients</span></span>
+<span id="cb1-62"><a href="#cb1-62" aria-hidden="true" tabindex="-1"></a>When two components report the drag coefficients in one run (for example, a</span>
+<span id="cb1-63"><a href="#cb1-63" aria-hidden="true" tabindex="-1"></a>boundary layer with <span class="in">`LouisDrag`</span> and <span class="in">`SecondBEST`</span> with <span class="in">`SurfaceLayerDrag`</span>),</span>
+<span id="cb1-64"><a href="#cb1-64" aria-hidden="true" tabindex="-1"></a><span class="in">`state.update`</span> keeps whichever ran last, while each component always uses its</span>
+<span id="cb1-65"><a href="#cb1-65" aria-hidden="true" tabindex="-1"></a>own <span class="in">`diagnostics=`</span> list's drag. To have a single component own the drag</span>
+<span id="cb1-66"><a href="#cb1-66" aria-hidden="true" tabindex="-1"></a>diagnostics in <span class="in">`state`</span>, pass <span class="in">`diagnostics=[]`</span> to the other consumer(s).</span>
+<span id="cb1-67"><a href="#cb1-67" aria-hidden="true" tabindex="-1"></a>:::</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

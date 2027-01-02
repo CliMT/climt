@@ -196,9 +196,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>Near-surface diagnostics: 2 m temperature and humidity, 10 m wind.</p>
 <p>Values are interpolated between the surface (at <code>surface_roughness_length</code>) and the lowest model level with the BEST stability-dependent surface-layer profile:</p>
 <ul>
-<li><code>air_temperature_at_2m</code> and <code>specific_humidity_at_2m</code> interpolate between <code>surface_temperature</code> / <code>surface_specific_humidity</code> and the lowest model level (no evaporative beta);</li>
+<li><code>air_temperature_at_2m</code> and <code>specific_humidity_at_2m</code> interpolate between <code>surface_temperature</code> / <code>surface_specific_humidity</code> and the lowest model level (no evaporative beta). For temperature it is dry static energy, <code>T + g z / c_p</code> with <code>z</code> above the surface, that is interpolated, so a well-mixed layer has the dry adiabat’s temperature at 2 m;</li>
 <li>the 10 m wind is <code>weight * (u1, v1)</code>, where <code>weight</code> is the profile value for a unit level speed, keeping <code>|U10| &lt;= |U1|</code> and giving zero 10 m wind for a calm column.</li>
 </ul>
+<p>The stability correction is what the drag coefficients imply: positive in unstable air, where drag exceeds its neutral value. It is judged for heat and momentum separately. Where it is zero or negative it is linear in height; where it is positive the profile is the unstable one of Geleyn (1988, Tellus 40A, 347-351), which puts most of the change close to the surface. Both are the logarithmic law at neutral. With <code>C_Dh = 0</code> temperature and humidity are linear in height, and so is the wind with <code>C_Dm = 0</code>.</p>
 <p>The lowest-level height is <code>z1 = max((R_d T1 / g) ln(ps / p1), 2 m)</code>.</p>
 <p>Surface drag coefficients come from <code>diagnostics</code> (default <code>[SurfaceLayerDrag(minimum_wind_speed=minimum_wind_speed)]</code>). Any entry produced by <code>diagnostics</code> is exposed in <code>diagnostic_properties</code>, removed from <code>input_properties</code>, and used in place of any value already in <code>state</code>. When <code>diagnostics=[]</code>, <code>surface_drag_coefficient_for_momentum_in_air</code> and <code>surface_drag_coefficient_for_heat_in_air</code> are read from <code>state</code> (for instance, as diagnosed by a boundary-layer component). The constant-drag surfaces (<code>BucketHydrology</code>, <code>DataOcean</code>, <code>LandIceSurface</code>, <code>ThicknessDistributionSeaIce</code>) use their own <code>ConstantDrag</code> by default and do not report it, so this component’s drag stays the one in the state. <code>surface_roughness_length</code> remains an input unless supplied by <code>diagnostics</code>, because the profile interpolation still uses <code>z0</code>.</p>
 <p>Do not compute drag coefficients twice in one model: if another component (such as a boundary layer or land surface) already writes <code>surface_drag_coefficient_for_momentum_in_air</code> and <code>surface_drag_coefficient_for_heat_in_air</code> to <code>state</code>, pass <code>diagnostics=[]</code> to one of them so that a single component owns the drag diagnostics.</p>
@@ -675,35 +676,45 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a><span class="ss">* </span>``air_temperature_at_2m`` and ``specific_humidity_at_2m`` interpolate</span>
 <span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>  between ``surface_temperature`` / ``surface_specific_humidity`` and the</span>
-<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>  lowest model level (no evaporative beta);</span>
-<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a><span class="ss">* </span>the 10 m wind is ``weight * (u1, v1)``, where ``weight`` is the profile</span>
-<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>  value for a unit level speed, keeping ``|U10| &lt;= |U1|`` and giving zero</span>
-<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>  10 m wind for a calm column.</span>
-<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>The lowest-level height is ``z1 = max((R_d T1 / g) ln(ps / p1), 2 m)``.</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>  lowest model level (no evaporative beta). For temperature it is dry static</span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>  energy, ``T + g z / c_p`` with <span class="in">``z``</span> above the surface, that is interpolated, so</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>  a well-mixed layer has the dry adiabat's temperature at 2 m;</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a><span class="ss">* </span>the 10 m wind is ``weight * (u1, v1)``, where ``weight`` is the profile</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>  value for a unit level speed, keeping ``|U10| &lt;= |U1|`` and giving zero</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>  10 m wind for a calm column.</span>
 <span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>Surface drag coefficients come from ``diagnostics`` (default</span>
-<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>``<span class="co">[</span><span class="ot">SurfaceLayerDrag(minimum_wind_speed=minimum_wind_speed)</span><span class="co">]</span>``). Any entry</span>
-<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>produced by ``diagnostics`` is exposed in ``diagnostic_properties``,</span>
-<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>removed from ``input_properties``, and used in place of any value already</span>
-<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>in ``state``. When ``diagnostics=[]<span class="in">``, ``</span>surface_drag_coefficient_for_momentum_in_air``</span>
-<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>and ``surface_drag_coefficient_for_heat_in_air`` are read from ``state``</span>
-<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>(for instance, as diagnosed by a boundary-layer component).</span>
-<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a>The constant-drag surfaces (``BucketHydrology<span class="in">``, ``</span>DataOcean<span class="in">``, ``</span>LandIceSurface``,</span>
-<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>``ThicknessDistributionSeaIce``) use their own ``ConstantDrag`` by default and do not</span>
-<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a>report it, so this component's drag stays the one in the state.</span>
-<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a>``surface_roughness_length`` remains an input unless supplied by</span>
-<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a>``diagnostics``, because the profile interpolation still uses <span class="in">``z0``</span>.</span>
-<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a>Do not compute drag coefficients twice in one model: if another</span>
-<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a>component (such as a boundary layer or land surface) already writes</span>
-<span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a>``surface_drag_coefficient_for_momentum_in_air`` and</span>
-<span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a>``surface_drag_coefficient_for_heat_in_air`` to ``state``, pass</span>
-<span id="cb2-39"><a href="#cb2-39" aria-hidden="true" tabindex="-1"></a>``diagnostics=[]`` to one of them so that a single component owns the</span>
-<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a>drag diagnostics.</span>
-<span id="cb2-41"><a href="#cb2-41" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-42"><a href="#cb2-42" aria-hidden="true" tabindex="-1"></a>Runs on JAX when any state or diagnostic-list value is a ``jax.Array``</span>
-<span id="cb2-43"><a href="#cb2-43" aria-hidden="true" tabindex="-1"></a>(64-bit required).</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>The stability correction is what the drag coefficients imply: positive in</span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>unstable air, where drag exceeds its neutral value. It is judged for heat and</span>
+<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>momentum separately. Where it is zero or negative it is linear in height; where</span>
+<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>it is positive the profile is the unstable one of Geleyn (1988, Tellus 40A,</span>
+<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>347-351), which puts most of the change close to the surface. Both are the</span>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>logarithmic law at neutral. With ``C_Dh = 0`` temperature and humidity are linear</span>
+<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>in height, and so is the wind with ``C_Dm = 0``.</span>
+<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>The lowest-level height is ``z1 = max((R_d T1 / g) ln(ps / p1), 2 m)``.</span>
+<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a>Surface drag coefficients come from ``diagnostics`` (default</span>
+<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a>``<span class="co">[</span><span class="ot">SurfaceLayerDrag(minimum_wind_speed=minimum_wind_speed)</span><span class="co">]</span>``). Any entry</span>
+<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a>produced by ``diagnostics`` is exposed in ``diagnostic_properties``,</span>
+<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a>removed from ``input_properties``, and used in place of any value already</span>
+<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a>in ``state``. When ``diagnostics=[]<span class="in">``, ``</span>surface_drag_coefficient_for_momentum_in_air``</span>
+<span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a>and ``surface_drag_coefficient_for_heat_in_air`` are read from ``state``</span>
+<span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a>(for instance, as diagnosed by a boundary-layer component).</span>
+<span id="cb2-39"><a href="#cb2-39" aria-hidden="true" tabindex="-1"></a>The constant-drag surfaces (``BucketHydrology<span class="in">``, ``</span>DataOcean<span class="in">``, ``</span>LandIceSurface``,</span>
+<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a>``ThicknessDistributionSeaIce``) use their own ``ConstantDrag`` by default and do not</span>
+<span id="cb2-41"><a href="#cb2-41" aria-hidden="true" tabindex="-1"></a>report it, so this component's drag stays the one in the state.</span>
+<span id="cb2-42"><a href="#cb2-42" aria-hidden="true" tabindex="-1"></a>``surface_roughness_length`` remains an input unless supplied by</span>
+<span id="cb2-43"><a href="#cb2-43" aria-hidden="true" tabindex="-1"></a>``diagnostics``, because the profile interpolation still uses <span class="in">``z0``</span>.</span>
+<span id="cb2-44"><a href="#cb2-44" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-45"><a href="#cb2-45" aria-hidden="true" tabindex="-1"></a>Do not compute drag coefficients twice in one model: if another</span>
+<span id="cb2-46"><a href="#cb2-46" aria-hidden="true" tabindex="-1"></a>component (such as a boundary layer or land surface) already writes</span>
+<span id="cb2-47"><a href="#cb2-47" aria-hidden="true" tabindex="-1"></a>``surface_drag_coefficient_for_momentum_in_air`` and</span>
+<span id="cb2-48"><a href="#cb2-48" aria-hidden="true" tabindex="-1"></a>``surface_drag_coefficient_for_heat_in_air`` to ``state``, pass</span>
+<span id="cb2-49"><a href="#cb2-49" aria-hidden="true" tabindex="-1"></a>``diagnostics=[]`` to one of them so that a single component owns the</span>
+<span id="cb2-50"><a href="#cb2-50" aria-hidden="true" tabindex="-1"></a>drag diagnostics.</span>
+<span id="cb2-51"><a href="#cb2-51" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-52"><a href="#cb2-52" aria-hidden="true" tabindex="-1"></a>Runs on JAX when any state or diagnostic-list value is a ``jax.Array``</span>
+<span id="cb2-53"><a href="#cb2-53" aria-hidden="true" tabindex="-1"></a>(64-bit required).</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

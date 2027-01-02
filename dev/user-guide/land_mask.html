@@ -318,6 +318,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/cloud_physics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cloud and rain, in columns and for a model that resolves clouds</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/tiedtke_forbes_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Clouds with ice: ECMWF’s scheme</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/dry_convective_adjustment.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Dry convective adjustment</span></a>
   </div>
@@ -332,6 +344,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <div class="sidebar-item-container"> 
   <a href="../user-guide/stable_boundary_layer.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Stable boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/ysu_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">YSU nonlocal boundary layer</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -594,8 +612,21 @@ Note
 </section>
 <section id="the-bundled-earth-mask" class="level2">
 <h2 class="anchored" data-anchor-id="the-bundled-earth-mask">The bundled Earth mask</h2>
-<p>The default source is a 2° raster bundled with <code>climt</code> at <code>climt/_data/land_mask/earth_landmask_2deg.nc</code>. It is generated at build time from <a href="https://regionmask.readthedocs.io/"><code>regionmask</code></a>’s Natural Earth land polygons by <code>scripts/build_land_mask.py</code>, which rasterises land vs.&nbsp;sea and then tags Antarctica and Greenland as <code>land_ice</code>. <code>regionmask</code> is a <strong>build-time dependency only</strong> — it is not needed to <em>use</em> <code>LandMask</code>, only to regenerate the bundled file.</p>
-<p>The netCDF stores coordinates <code>lat</code> (degrees north, ascending) and <code>lon</code> (degrees east, <code>0–360</code>) and an integer variable <code>area_type_code</code> with CF <code>flag_values = [0, 1, 2]</code> / <code>flag_meanings = "sea land land_ice"</code>.</p>
+<p>The default source is a 2° raster bundled with <code>climt</code> at <code>climt/_data/land_mask/earth_landmask_2deg.nc</code>. It is generated at build time from <a href="https://regionmask.readthedocs.io/"><code>regionmask</code></a>’s Natural Earth land polygons by <code>scripts/build_land_mask.py</code>, which rasterises land vs.&nbsp;sea and then tags Antarctica and Greenland as <code>land_ice</code>. Natural Earth’s Antarctic coast leaves the floating ice shelves out, so a cell south of 60° S that it calls sea becomes <code>land_ice</code> where more than half of it is ice above sea level in <a href="../user-guide/topography.html">ETOPO 2022</a>. <code>regionmask</code> is a <strong>build-time dependency only</strong> — it is not needed to <em>use</em> <code>LandMask</code>, only to regenerate the bundled file.</p>
+<p>The netCDF stores coordinates <code>lat</code> (degrees north, ascending) and <code>lon</code> (degrees east, <code>0–360</code>) and an integer variable <code>area_type_code</code> with CF <code>flag_values = [0, 1, 2]</code> / <code>flag_meanings = "sea land land_ice"</code>. A second variable, <code>ice_missing_from_natural_earth</code>, is 1 in the cells added from ETOPO.</p>
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>The ice shelves were open sea
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Up to climt 1.0.0, and in the atmosphere tagged <code>amip-freeze</code>, the Ross and Filchner–Ronne ice shelves were <code>sea</code>. In a run with prescribed sea surface temperature and no sea ice they were open water at −1.8 °C through the polar night, and gave the air about 200 W m⁻² from April to September, where land ice beside them took about 40 W m⁻² from it (<a href="https://github.com/CliMT/climt/issues/283">climt issue 283</a>). Now 175 cells of the 2° mask, 0.36 % of the globe, are <code>land_ice</code> instead: 89 are mostly shelf, 63 are ice sheet with some shelf, and 23 are ice sheet that the coarse coast of Natural Earth cuts off. On a 128×64 Gaussian grid 81 cells change, and the surface height of 54 Antarctic cells next to them, by up to 320 m, because it was interpolated towards a sea at height 0. Nothing changes north of 60° S. Runs that are to be compared with one from before need its two files, which <code>LandMask</code> takes as <code>mask_dataset</code> and <code>topography_dataset</code> (<code>git show amip-freeze:climt/_data/land_mask/earth_landmask_2deg.nc</code>, and the same for <code>climt/_data/topography/earth_topography_2deg.nc</code>).</p>
+</div>
+</div>
 <section id="supplying-your-own-mask" class="level3">
 <h3 class="anchored" data-anchor-id="supplying-your-own-mask">Supplying your own mask</h3>
 <p>Pass <code>mask_dataset</code> to override the bundle — either a path to a netCDF or an already-open <code>xarray.Dataset</code>. It must expose the same structure: <code>lat</code>, <code>lon</code>, and an integer <code>area_type_code</code> using the code convention above. This is how you would drive a paleoclimate configuration, an idealised aquaplanet-with-a- continent, or a different-planet geography.</p>
@@ -736,7 +767,7 @@ Note
 </tr>
 <tr class="even">
 <td><strong>Land-ice tagging</strong></td>
-<td>Antarctica (lat &lt; −63°) and Greenland (58°–84° N, 285°–350° E) land cells re-tagged as <code>land_ice</code></td>
+<td>Antarctica (lat &lt; −63°) and Greenland (58°–84° N, 285°–350° E) land cells re-tagged as <code>land_ice</code>; Antarctic ice that Natural Earth has as sea, from ETOPO 2022</td>
 </tr>
 <tr class="odd">
 <td><strong>Grid</strong></td>
@@ -1317,107 +1348,128 @@ Note
 <span id="cb5-94"><a href="#cb5-94" aria-hidden="true" tabindex="-1"></a><span class="in">`climt/_data/land_mask/earth_landmask_2deg.nc`</span>. It is generated at build time</span>
 <span id="cb5-95"><a href="#cb5-95" aria-hidden="true" tabindex="-1"></a>from <span class="co">[</span><span class="ot">`regionmask`</span><span class="co">](https://regionmask.readthedocs.io/)</span>'s Natural Earth land</span>
 <span id="cb5-96"><a href="#cb5-96" aria-hidden="true" tabindex="-1"></a>polygons by <span class="in">`scripts/build_land_mask.py`</span>, which rasterises land vs. sea and then</span>
-<span id="cb5-97"><a href="#cb5-97" aria-hidden="true" tabindex="-1"></a>tags Antarctica and Greenland as <span class="in">`land_ice`</span>. <span class="in">`regionmask`</span> is a **build-time</span>
-<span id="cb5-98"><a href="#cb5-98" aria-hidden="true" tabindex="-1"></a>dependency only** — it is not needed to *use* <span class="in">`LandMask`</span>, only to regenerate the</span>
-<span id="cb5-99"><a href="#cb5-99" aria-hidden="true" tabindex="-1"></a>bundled file.</span>
-<span id="cb5-100"><a href="#cb5-100" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-101"><a href="#cb5-101" aria-hidden="true" tabindex="-1"></a>The netCDF stores coordinates <span class="in">`lat`</span> (degrees north, ascending) and <span class="in">`lon`</span></span>
-<span id="cb5-102"><a href="#cb5-102" aria-hidden="true" tabindex="-1"></a>(degrees east, <span class="in">`0–360`</span>) and an integer variable <span class="in">`area_type_code`</span> with CF</span>
-<span id="cb5-103"><a href="#cb5-103" aria-hidden="true" tabindex="-1"></a><span class="in">`flag_values = [0, 1, 2]`</span> / <span class="in">`flag_meanings = "sea land land_ice"`</span>.</span>
-<span id="cb5-104"><a href="#cb5-104" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-105"><a href="#cb5-105" aria-hidden="true" tabindex="-1"></a><span class="fu">### Supplying your own mask</span></span>
-<span id="cb5-106"><a href="#cb5-106" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-107"><a href="#cb5-107" aria-hidden="true" tabindex="-1"></a>Pass <span class="in">`mask_dataset`</span> to override the bundle — either a path to a netCDF or an</span>
-<span id="cb5-108"><a href="#cb5-108" aria-hidden="true" tabindex="-1"></a>already-open <span class="in">`xarray.Dataset`</span>. It must expose the same structure: <span class="in">`lat`</span>, <span class="in">`lon`</span>,</span>
-<span id="cb5-109"><a href="#cb5-109" aria-hidden="true" tabindex="-1"></a>and an integer <span class="in">`area_type_code`</span> using the code convention above. This is how you</span>
-<span id="cb5-110"><a href="#cb5-110" aria-hidden="true" tabindex="-1"></a>would drive a paleoclimate configuration, an idealised aquaplanet-with-a-</span>
-<span id="cb5-111"><a href="#cb5-111" aria-hidden="true" tabindex="-1"></a>continent, or a different-planet geography.</span>
-<span id="cb5-112"><a href="#cb5-112" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-113"><a href="#cb5-113" aria-hidden="true" tabindex="-1"></a><span class="fu">## Constructor</span></span>
-<span id="cb5-114"><a href="#cb5-114" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-115"><a href="#cb5-115" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb5-116"><a href="#cb5-116" aria-hidden="true" tabindex="-1"></a>climt.LandMask(mask_dataset<span class="op">=</span><span class="va">None</span>, include_land_ice<span class="op">=</span><span class="va">True</span>,</span>
-<span id="cb5-117"><a href="#cb5-117" aria-hidden="true" tabindex="-1"></a>               topography_dataset<span class="op">=</span><span class="va">None</span>, load_topography<span class="op">=</span><span class="va">True</span>)</span>
-<span id="cb5-118"><a href="#cb5-118" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb5-119"><a href="#cb5-119" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-120"><a href="#cb5-120" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Argument <span class="pp">|</span> Default <span class="pp">|</span> Description <span class="pp">|</span></span>
-<span id="cb5-121"><a href="#cb5-121" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|---------|-------------|</span></span>
-<span id="cb5-122"><a href="#cb5-122" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mask_dataset`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> Path to a netCDF, or an <span class="in">`xarray.Dataset`</span>, providing <span class="in">`area_type_code(lat, lon)`</span>. <span class="in">`None`</span> uses the bundled 2° Earth mask. <span class="pp">|</span></span>
-<span id="cb5-123"><a href="#cb5-123" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`include_land_ice`</span> <span class="pp">|</span> <span class="in">`True`</span> <span class="pp">|</span> If <span class="in">`False`</span>, <span class="in">`land_ice`</span> (code 2) cells are emitted as <span class="in">`land`</span>. <span class="pp">|</span></span>
-<span id="cb5-124"><a href="#cb5-124" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`load_topography`</span> <span class="pp">|</span> <span class="in">`True`</span> <span class="pp">|</span> If <span class="in">`True`</span>, also emit <span class="in">`surface_geopotential`</span> and <span class="in">`land_ice_thickness`</span>. Set <span class="in">`False`</span> for <span class="in">`area_type`</span> only. <span class="pp">|</span></span>
-<span id="cb5-125"><a href="#cb5-125" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`topography_dataset`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> Path or <span class="in">`xarray.Dataset`</span> providing <span class="in">`surface_geopotential(lat, lon)`</span> and <span class="in">`land_ice_thickness(lat, lon)`</span>. <span class="in">`None`</span> uses the bundled 2° ETOPO-derived file. <span class="pp">|</span></span>
-<span id="cb5-126"><a href="#cb5-126" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-127"><a href="#cb5-127" aria-hidden="true" tabindex="-1"></a><span class="fu">## State</span></span>
-<span id="cb5-128"><a href="#cb5-128" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-129"><a href="#cb5-129" aria-hidden="true" tabindex="-1"></a><span class="fu">### Inputs</span></span>
-<span id="cb5-130"><a href="#cb5-130" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-131"><a href="#cb5-131" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
-<span id="cb5-132"><a href="#cb5-132" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|</span></span>
-<span id="cb5-133"><a href="#cb5-133" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`latitude`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degrees_north`</span> <span class="pp">|</span></span>
-<span id="cb5-134"><a href="#cb5-134" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`longitude`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degrees_east`</span> <span class="pp">|</span></span>
+<span id="cb5-97"><a href="#cb5-97" aria-hidden="true" tabindex="-1"></a>tags Antarctica and Greenland as <span class="in">`land_ice`</span>. Natural Earth's Antarctic coast leaves</span>
+<span id="cb5-98"><a href="#cb5-98" aria-hidden="true" tabindex="-1"></a>the floating ice shelves out, so a cell south of 60° S that it calls sea becomes</span>
+<span id="cb5-99"><a href="#cb5-99" aria-hidden="true" tabindex="-1"></a><span class="in">`land_ice`</span> where more than half of it is ice above sea level in</span>
+<span id="cb5-100"><a href="#cb5-100" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">ETOPO 2022</span><span class="co">](topography.qmd)</span>. <span class="in">`regionmask`</span> is a **build-time</span>
+<span id="cb5-101"><a href="#cb5-101" aria-hidden="true" tabindex="-1"></a>dependency only** — it is not needed to *use* <span class="in">`LandMask`</span>, only to regenerate the</span>
+<span id="cb5-102"><a href="#cb5-102" aria-hidden="true" tabindex="-1"></a>bundled file.</span>
+<span id="cb5-103"><a href="#cb5-103" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-104"><a href="#cb5-104" aria-hidden="true" tabindex="-1"></a>The netCDF stores coordinates <span class="in">`lat`</span> (degrees north, ascending) and <span class="in">`lon`</span></span>
+<span id="cb5-105"><a href="#cb5-105" aria-hidden="true" tabindex="-1"></a>(degrees east, <span class="in">`0–360`</span>) and an integer variable <span class="in">`area_type_code`</span> with CF</span>
+<span id="cb5-106"><a href="#cb5-106" aria-hidden="true" tabindex="-1"></a><span class="in">`flag_values = [0, 1, 2]`</span> / <span class="in">`flag_meanings = "sea land land_ice"`</span>. A second variable,</span>
+<span id="cb5-107"><a href="#cb5-107" aria-hidden="true" tabindex="-1"></a><span class="in">`ice_missing_from_natural_earth`</span>, is 1 in the cells added from ETOPO.</span>
+<span id="cb5-108"><a href="#cb5-108" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-109"><a href="#cb5-109" aria-hidden="true" tabindex="-1"></a>::: {.callout-note}</span>
+<span id="cb5-110"><a href="#cb5-110" aria-hidden="true" tabindex="-1"></a><span class="fu">## The ice shelves were open sea</span></span>
+<span id="cb5-111"><a href="#cb5-111" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-112"><a href="#cb5-112" aria-hidden="true" tabindex="-1"></a>Up to climt 1.0.0, and in the atmosphere tagged <span class="in">`amip-freeze`</span>, the Ross and Filchner–Ronne ice</span>
+<span id="cb5-113"><a href="#cb5-113" aria-hidden="true" tabindex="-1"></a>shelves were <span class="in">`sea`</span>. In a run with prescribed sea surface temperature and no sea ice they</span>
+<span id="cb5-114"><a href="#cb5-114" aria-hidden="true" tabindex="-1"></a>were open water at −1.8 °C through the polar night, and gave the air about 200 W m⁻²</span>
+<span id="cb5-115"><a href="#cb5-115" aria-hidden="true" tabindex="-1"></a>from April to September, where land ice beside them took about 40 W m⁻² from it</span>
+<span id="cb5-116"><a href="#cb5-116" aria-hidden="true" tabindex="-1"></a>(<span class="co">[</span><span class="ot">climt issue 283</span><span class="co">](https://github.com/CliMT/climt/issues/283)</span>). Now 175 cells of the 2° mask,</span>
+<span id="cb5-117"><a href="#cb5-117" aria-hidden="true" tabindex="-1"></a>0.36 % of the globe, are <span class="in">`land_ice`</span> instead: 89 are mostly shelf, 63 are ice sheet with some shelf, and</span>
+<span id="cb5-118"><a href="#cb5-118" aria-hidden="true" tabindex="-1"></a>23 are ice sheet that the coarse coast of Natural Earth cuts off. On a 128×64 Gaussian grid 81</span>
+<span id="cb5-119"><a href="#cb5-119" aria-hidden="true" tabindex="-1"></a>cells change, and the surface height of 54 Antarctic cells next to them, by up to 320 m, because it was interpolated</span>
+<span id="cb5-120"><a href="#cb5-120" aria-hidden="true" tabindex="-1"></a>towards a sea at height 0. Nothing changes north of 60° S. Runs that are to be compared with one from before</span>
+<span id="cb5-121"><a href="#cb5-121" aria-hidden="true" tabindex="-1"></a>need its two files, which <span class="in">`LandMask`</span> takes as <span class="in">`mask_dataset`</span> and <span class="in">`topography_dataset`</span></span>
+<span id="cb5-122"><a href="#cb5-122" aria-hidden="true" tabindex="-1"></a>(<span class="in">`git show amip-freeze:climt/_data/land_mask/earth_landmask_2deg.nc`</span>, and the same for</span>
+<span id="cb5-123"><a href="#cb5-123" aria-hidden="true" tabindex="-1"></a><span class="in">`climt/_data/topography/earth_topography_2deg.nc`</span>).</span>
+<span id="cb5-124"><a href="#cb5-124" aria-hidden="true" tabindex="-1"></a>:::</span>
+<span id="cb5-125"><a href="#cb5-125" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-126"><a href="#cb5-126" aria-hidden="true" tabindex="-1"></a><span class="fu">### Supplying your own mask</span></span>
+<span id="cb5-127"><a href="#cb5-127" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-128"><a href="#cb5-128" aria-hidden="true" tabindex="-1"></a>Pass <span class="in">`mask_dataset`</span> to override the bundle — either a path to a netCDF or an</span>
+<span id="cb5-129"><a href="#cb5-129" aria-hidden="true" tabindex="-1"></a>already-open <span class="in">`xarray.Dataset`</span>. It must expose the same structure: <span class="in">`lat`</span>, <span class="in">`lon`</span>,</span>
+<span id="cb5-130"><a href="#cb5-130" aria-hidden="true" tabindex="-1"></a>and an integer <span class="in">`area_type_code`</span> using the code convention above. This is how you</span>
+<span id="cb5-131"><a href="#cb5-131" aria-hidden="true" tabindex="-1"></a>would drive a paleoclimate configuration, an idealised aquaplanet-with-a-</span>
+<span id="cb5-132"><a href="#cb5-132" aria-hidden="true" tabindex="-1"></a>continent, or a different-planet geography.</span>
+<span id="cb5-133"><a href="#cb5-133" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-134"><a href="#cb5-134" aria-hidden="true" tabindex="-1"></a><span class="fu">## Constructor</span></span>
 <span id="cb5-135"><a href="#cb5-135" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-136"><a href="#cb5-136" aria-hidden="true" tabindex="-1"></a><span class="fu">### Diagnostics (outputs)</span></span>
-<span id="cb5-137"><a href="#cb5-137" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-138"><a href="#cb5-138" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span> Notes <span class="pp">|</span></span>
-<span id="cb5-139"><a href="#cb5-139" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|-------|</span></span>
-<span id="cb5-140"><a href="#cb5-140" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`area_type`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span> Byte strings <span class="in">`b"sea"`</span> / <span class="in">`b"land"`</span> / <span class="in">`b"land_ice"`</span> (dtype <span class="in">`S100`</span>). <span class="pp">|</span></span>
-<span id="cb5-141"><a href="#cb5-141" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_geopotential`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m^2 s^-2`</span> <span class="pp">|</span> <span class="in">`load_topography=True`</span> only. Bilinear; non-negative; zero over <span class="in">`sea`</span>. <span class="pp">|</span></span>
-<span id="cb5-142"><a href="#cb5-142" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`land_ice_thickness`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span> <span class="in">`load_topography=True`</span> only. Bilinear; non-negative; zero over <span class="in">`sea`</span>. <span class="pp">|</span></span>
-<span id="cb5-143"><a href="#cb5-143" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-144"><a href="#cb5-144" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
-<span id="cb5-145"><a href="#cb5-145" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-146"><a href="#cb5-146" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb5-147"><a href="#cb5-147" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb5-148"><a href="#cb5-148" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_grid, get_default_state</span>
+<span id="cb5-136"><a href="#cb5-136" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb5-137"><a href="#cb5-137" aria-hidden="true" tabindex="-1"></a>climt.LandMask(mask_dataset<span class="op">=</span><span class="va">None</span>, include_land_ice<span class="op">=</span><span class="va">True</span>,</span>
+<span id="cb5-138"><a href="#cb5-138" aria-hidden="true" tabindex="-1"></a>               topography_dataset<span class="op">=</span><span class="va">None</span>, load_topography<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb5-139"><a href="#cb5-139" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb5-140"><a href="#cb5-140" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-141"><a href="#cb5-141" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Argument <span class="pp">|</span> Default <span class="pp">|</span> Description <span class="pp">|</span></span>
+<span id="cb5-142"><a href="#cb5-142" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|---------|-------------|</span></span>
+<span id="cb5-143"><a href="#cb5-143" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`mask_dataset`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> Path to a netCDF, or an <span class="in">`xarray.Dataset`</span>, providing <span class="in">`area_type_code(lat, lon)`</span>. <span class="in">`None`</span> uses the bundled 2° Earth mask. <span class="pp">|</span></span>
+<span id="cb5-144"><a href="#cb5-144" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`include_land_ice`</span> <span class="pp">|</span> <span class="in">`True`</span> <span class="pp">|</span> If <span class="in">`False`</span>, <span class="in">`land_ice`</span> (code 2) cells are emitted as <span class="in">`land`</span>. <span class="pp">|</span></span>
+<span id="cb5-145"><a href="#cb5-145" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`load_topography`</span> <span class="pp">|</span> <span class="in">`True`</span> <span class="pp">|</span> If <span class="in">`True`</span>, also emit <span class="in">`surface_geopotential`</span> and <span class="in">`land_ice_thickness`</span>. Set <span class="in">`False`</span> for <span class="in">`area_type`</span> only. <span class="pp">|</span></span>
+<span id="cb5-146"><a href="#cb5-146" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`topography_dataset`</span> <span class="pp">|</span> <span class="in">`None`</span> <span class="pp">|</span> Path or <span class="in">`xarray.Dataset`</span> providing <span class="in">`surface_geopotential(lat, lon)`</span> and <span class="in">`land_ice_thickness(lat, lon)`</span>. <span class="in">`None`</span> uses the bundled 2° ETOPO-derived file. <span class="pp">|</span></span>
+<span id="cb5-147"><a href="#cb5-147" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-148"><a href="#cb5-148" aria-hidden="true" tabindex="-1"></a><span class="fu">## State</span></span>
 <span id="cb5-149"><a href="#cb5-149" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-150"><a href="#cb5-150" aria-hidden="true" tabindex="-1"></a>mask <span class="op">=</span> climt.LandMask()</span>
-<span id="cb5-151"><a href="#cb5-151" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([mask], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">128</span>, ny<span class="op">=</span><span class="dv">62</span>, nz<span class="op">=</span><span class="dv">30</span>))</span>
-<span id="cb5-152"><a href="#cb5-152" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-153"><a href="#cb5-153" aria-hidden="true" tabindex="-1"></a><span class="co"># Apply the geography once at setup.</span></span>
-<span id="cb5-154"><a href="#cb5-154" aria-hidden="true" tabindex="-1"></a>state.update(mask(state))</span>
-<span id="cb5-155"><a href="#cb5-155" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-156"><a href="#cb5-156" aria-hidden="true" tabindex="-1"></a>area <span class="op">=</span> state[<span class="st">"area_type"</span>].values.astype(<span class="bu">str</span>)</span>
-<span id="cb5-157"><a href="#cb5-157" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">sorted</span>(<span class="bu">set</span>(area.ravel())))   <span class="co"># ['land', 'land_ice', 'sea']</span></span>
-<span id="cb5-158"><a href="#cb5-158" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb5-159"><a href="#cb5-159" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-160"><a href="#cb5-160" aria-hidden="true" tabindex="-1"></a>To treat land ice as plain land:</span>
-<span id="cb5-161"><a href="#cb5-161" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-162"><a href="#cb5-162" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb5-163"><a href="#cb5-163" aria-hidden="true" tabindex="-1"></a>mask <span class="op">=</span> climt.LandMask(include_land_ice<span class="op">=</span><span class="va">False</span>)</span>
-<span id="cb5-164"><a href="#cb5-164" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb5-165"><a href="#cb5-165" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-166"><a href="#cb5-166" aria-hidden="true" tabindex="-1"></a>To drive an idealised geography (northern hemisphere land, southern hemisphere</span>
-<span id="cb5-167"><a href="#cb5-167" aria-hidden="true" tabindex="-1"></a>ocean) from your own raster, build an <span class="in">`xarray.Dataset`</span> with an integer</span>
-<span id="cb5-168"><a href="#cb5-168" aria-hidden="true" tabindex="-1"></a><span class="in">`area_type_code(lat, lon)`</span> and pass it as <span class="in">`mask_dataset`</span>.</span>
-<span id="cb5-169"><a href="#cb5-169" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-170"><a href="#cb5-170" aria-hidden="true" tabindex="-1"></a><span class="fu">## Bundled data source</span></span>
-<span id="cb5-171"><a href="#cb5-171" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-172"><a href="#cb5-172" aria-hidden="true" tabindex="-1"></a>The default geography at <span class="in">`climt/_data/land_mask/earth_landmask_2deg.nc`</span> is a</span>
-<span id="cb5-173"><a href="#cb5-173" aria-hidden="true" tabindex="-1"></a>2°×2° categorical raster (<span class="in">`area_type_code`</span>: <span class="in">`0=sea`</span>, <span class="in">`1=land`</span>, <span class="in">`2=land_ice`</span>).</span>
-<span id="cb5-174"><a href="#cb5-174" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-175"><a href="#cb5-175" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
-<span id="cb5-176"><a href="#cb5-176" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|</span></span>
-<span id="cb5-177"><a href="#cb5-177" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Land/sea outline** <span class="pp">|</span> Natural Earth v5.0.0 <span class="in">`land_110`</span> (110 m scale), via the <span class="co">[</span><span class="ot">`regionmask`</span><span class="co">](https://regionmask.readthedocs.io/)</span> package <span class="pp">|</span></span>
-<span id="cb5-178"><a href="#cb5-178" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Land-ice tagging** <span class="pp">|</span> Antarctica (lat &lt; −63°) and Greenland (58°–84° N, 285°–350° E) land cells re-tagged as <span class="in">`land_ice`</span> <span class="pp">|</span></span>
-<span id="cb5-179"><a href="#cb5-179" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Grid** <span class="pp">|</span> 2° cell centres, lat −89°…89° (ascending), lon 1°…359° (0–360) <span class="pp">|</span></span>
-<span id="cb5-180"><a href="#cb5-180" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Format** <span class="pp">|</span> netCDF-3 classic (read here via xarray's <span class="in">`scipy`</span> engine) <span class="pp">|</span></span>
-<span id="cb5-181"><a href="#cb5-181" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Generator** <span class="pp">|</span> <span class="co">[</span><span class="ot">`scripts/build_land_mask.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/scripts/build_land_mask.py)</span> (build-time only; needs <span class="in">`regionmask`</span>) <span class="pp">|</span></span>
+<span id="cb5-150"><a href="#cb5-150" aria-hidden="true" tabindex="-1"></a><span class="fu">### Inputs</span></span>
+<span id="cb5-151"><a href="#cb5-151" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-152"><a href="#cb5-152" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span></span>
+<span id="cb5-153"><a href="#cb5-153" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|</span></span>
+<span id="cb5-154"><a href="#cb5-154" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`latitude`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degrees_north`</span> <span class="pp">|</span></span>
+<span id="cb5-155"><a href="#cb5-155" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`longitude`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`degrees_east`</span> <span class="pp">|</span></span>
+<span id="cb5-156"><a href="#cb5-156" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-157"><a href="#cb5-157" aria-hidden="true" tabindex="-1"></a><span class="fu">### Diagnostics (outputs)</span></span>
+<span id="cb5-158"><a href="#cb5-158" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-159"><a href="#cb5-159" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Quantity <span class="pp">|</span> Dims <span class="pp">|</span> Units <span class="pp">|</span> Notes <span class="pp">|</span></span>
+<span id="cb5-160"><a href="#cb5-160" aria-hidden="true" tabindex="-1"></a><span class="pp">|----------|------|-------|-------|</span></span>
+<span id="cb5-161"><a href="#cb5-161" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`area_type`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`dimensionless`</span> <span class="pp">|</span> Byte strings <span class="in">`b"sea"`</span> / <span class="in">`b"land"`</span> / <span class="in">`b"land_ice"`</span> (dtype <span class="in">`S100`</span>). <span class="pp">|</span></span>
+<span id="cb5-162"><a href="#cb5-162" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`surface_geopotential`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m^2 s^-2`</span> <span class="pp">|</span> <span class="in">`load_topography=True`</span> only. Bilinear; non-negative; zero over <span class="in">`sea`</span>. <span class="pp">|</span></span>
+<span id="cb5-163"><a href="#cb5-163" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`land_ice_thickness`</span> <span class="pp">|</span> <span class="in">`[*]`</span> <span class="pp">|</span> <span class="in">`m`</span> <span class="pp">|</span> <span class="in">`load_topography=True`</span> only. Bilinear; non-negative; zero over <span class="in">`sea`</span>. <span class="pp">|</span></span>
+<span id="cb5-164"><a href="#cb5-164" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-165"><a href="#cb5-165" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
+<span id="cb5-166"><a href="#cb5-166" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-167"><a href="#cb5-167" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb5-168"><a href="#cb5-168" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb5-169"><a href="#cb5-169" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt <span class="im">import</span> get_grid, get_default_state</span>
+<span id="cb5-170"><a href="#cb5-170" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-171"><a href="#cb5-171" aria-hidden="true" tabindex="-1"></a>mask <span class="op">=</span> climt.LandMask()</span>
+<span id="cb5-172"><a href="#cb5-172" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> get_default_state([mask], grid_state<span class="op">=</span>get_grid(nx<span class="op">=</span><span class="dv">128</span>, ny<span class="op">=</span><span class="dv">62</span>, nz<span class="op">=</span><span class="dv">30</span>))</span>
+<span id="cb5-173"><a href="#cb5-173" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-174"><a href="#cb5-174" aria-hidden="true" tabindex="-1"></a><span class="co"># Apply the geography once at setup.</span></span>
+<span id="cb5-175"><a href="#cb5-175" aria-hidden="true" tabindex="-1"></a>state.update(mask(state))</span>
+<span id="cb5-176"><a href="#cb5-176" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-177"><a href="#cb5-177" aria-hidden="true" tabindex="-1"></a>area <span class="op">=</span> state[<span class="st">"area_type"</span>].values.astype(<span class="bu">str</span>)</span>
+<span id="cb5-178"><a href="#cb5-178" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">sorted</span>(<span class="bu">set</span>(area.ravel())))   <span class="co"># ['land', 'land_ice', 'sea']</span></span>
+<span id="cb5-179"><a href="#cb5-179" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb5-180"><a href="#cb5-180" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-181"><a href="#cb5-181" aria-hidden="true" tabindex="-1"></a>To treat land ice as plain land:</span>
 <span id="cb5-182"><a href="#cb5-182" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-183"><a href="#cb5-183" aria-hidden="true" tabindex="-1"></a>Natural Earth is public-domain. To use a different geography (higher resolution,</span>
-<span id="cb5-184"><a href="#cb5-184" aria-hidden="true" tabindex="-1"></a>palaeoclimate, or an idealised aquaplanet), pass your own `area_type_code(lat,</span>
-<span id="cb5-185"><a href="#cb5-185" aria-hidden="true" tabindex="-1"></a>lon)<span class="in">` raster as `</span>mask_dataset`.</span>
+<span id="cb5-183"><a href="#cb5-183" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb5-184"><a href="#cb5-184" aria-hidden="true" tabindex="-1"></a>mask <span class="op">=</span> climt.LandMask(include_land_ice<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb5-185"><a href="#cb5-185" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
 <span id="cb5-186"><a href="#cb5-186" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-187"><a href="#cb5-187" aria-hidden="true" tabindex="-1"></a>The topographic fields (<span class="in">`surface_geopotential`</span>, <span class="in">`land_ice_thickness`</span>) loaded by</span>
-<span id="cb5-188"><a href="#cb5-188" aria-hidden="true" tabindex="-1"></a>default come from a separate bundled file derived from ETOPO 2022 — see</span>
-<span id="cb5-189"><a href="#cb5-189" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">Topography</span><span class="co">](topography.qmd)</span> for provenance, the download link, and the</span>
-<span id="cb5-190"><a href="#cb5-190" aria-hidden="true" tabindex="-1"></a>generator.</span>
-<span id="cb5-191"><a href="#cb5-191" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-192"><a href="#cb5-192" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
-<span id="cb5-193"><a href="#cb5-193" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-194"><a href="#cb5-194" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Component: <span class="co">[</span><span class="ot">`climt/_components/land_mask/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/land_mask/component.py)</span></span>
-<span id="cb5-195"><a href="#cb5-195" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Bundled mask generator: <span class="co">[</span><span class="ot">`scripts/build_land_mask.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/scripts/build_land_mask.py)</span></span>
-<span id="cb5-196"><a href="#cb5-196" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Bundled topography generator: <span class="co">[</span><span class="ot">`scripts/build_topography.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/scripts/build_topography.py)</span></span>
-<span id="cb5-197"><a href="#cb5-197" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Default state registration: <span class="in">`climt/_core/initialization.py`</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb5-187"><a href="#cb5-187" aria-hidden="true" tabindex="-1"></a>To drive an idealised geography (northern hemisphere land, southern hemisphere</span>
+<span id="cb5-188"><a href="#cb5-188" aria-hidden="true" tabindex="-1"></a>ocean) from your own raster, build an <span class="in">`xarray.Dataset`</span> with an integer</span>
+<span id="cb5-189"><a href="#cb5-189" aria-hidden="true" tabindex="-1"></a><span class="in">`area_type_code(lat, lon)`</span> and pass it as <span class="in">`mask_dataset`</span>.</span>
+<span id="cb5-190"><a href="#cb5-190" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-191"><a href="#cb5-191" aria-hidden="true" tabindex="-1"></a><span class="fu">## Bundled data source</span></span>
+<span id="cb5-192"><a href="#cb5-192" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-193"><a href="#cb5-193" aria-hidden="true" tabindex="-1"></a>The default geography at <span class="in">`climt/_data/land_mask/earth_landmask_2deg.nc`</span> is a</span>
+<span id="cb5-194"><a href="#cb5-194" aria-hidden="true" tabindex="-1"></a>2°×2° categorical raster (<span class="in">`area_type_code`</span>: <span class="in">`0=sea`</span>, <span class="in">`1=land`</span>, <span class="in">`2=land_ice`</span>).</span>
+<span id="cb5-195"><a href="#cb5-195" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-196"><a href="#cb5-196" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="pp">|</span> <span class="pp">|</span></span>
+<span id="cb5-197"><a href="#cb5-197" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|</span></span>
+<span id="cb5-198"><a href="#cb5-198" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Land/sea outline** <span class="pp">|</span> Natural Earth v5.0.0 <span class="in">`land_110`</span> (110 m scale), via the <span class="co">[</span><span class="ot">`regionmask`</span><span class="co">](https://regionmask.readthedocs.io/)</span> package <span class="pp">|</span></span>
+<span id="cb5-199"><a href="#cb5-199" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Land-ice tagging** <span class="pp">|</span> Antarctica (lat &lt; −63°) and Greenland (58°–84° N, 285°–350° E) land cells re-tagged as <span class="in">`land_ice`</span>; Antarctic ice that Natural Earth has as sea, from ETOPO 2022 <span class="pp">|</span></span>
+<span id="cb5-200"><a href="#cb5-200" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Grid** <span class="pp">|</span> 2° cell centres, lat −89°…89° (ascending), lon 1°…359° (0–360) <span class="pp">|</span></span>
+<span id="cb5-201"><a href="#cb5-201" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Format** <span class="pp">|</span> netCDF-3 classic (read here via xarray's <span class="in">`scipy`</span> engine) <span class="pp">|</span></span>
+<span id="cb5-202"><a href="#cb5-202" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Generator** <span class="pp">|</span> <span class="co">[</span><span class="ot">`scripts/build_land_mask.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/scripts/build_land_mask.py)</span> (build-time only; needs <span class="in">`regionmask`</span>) <span class="pp">|</span></span>
+<span id="cb5-203"><a href="#cb5-203" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-204"><a href="#cb5-204" aria-hidden="true" tabindex="-1"></a>Natural Earth is public-domain. To use a different geography (higher resolution,</span>
+<span id="cb5-205"><a href="#cb5-205" aria-hidden="true" tabindex="-1"></a>palaeoclimate, or an idealised aquaplanet), pass your own `area_type_code(lat,</span>
+<span id="cb5-206"><a href="#cb5-206" aria-hidden="true" tabindex="-1"></a>lon)<span class="in">` raster as `</span>mask_dataset`.</span>
+<span id="cb5-207"><a href="#cb5-207" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-208"><a href="#cb5-208" aria-hidden="true" tabindex="-1"></a>The topographic fields (<span class="in">`surface_geopotential`</span>, <span class="in">`land_ice_thickness`</span>) loaded by</span>
+<span id="cb5-209"><a href="#cb5-209" aria-hidden="true" tabindex="-1"></a>default come from a separate bundled file derived from ETOPO 2022 — see</span>
+<span id="cb5-210"><a href="#cb5-210" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">Topography</span><span class="co">](topography.qmd)</span> for provenance, the download link, and the</span>
+<span id="cb5-211"><a href="#cb5-211" aria-hidden="true" tabindex="-1"></a>generator.</span>
+<span id="cb5-212"><a href="#cb5-212" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-213"><a href="#cb5-213" aria-hidden="true" tabindex="-1"></a><span class="fu">## Source</span></span>
+<span id="cb5-214"><a href="#cb5-214" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-215"><a href="#cb5-215" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Component: <span class="co">[</span><span class="ot">`climt/_components/land_mask/component.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/climt/_components/land_mask/component.py)</span></span>
+<span id="cb5-216"><a href="#cb5-216" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Bundled mask generator: <span class="co">[</span><span class="ot">`scripts/build_land_mask.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/scripts/build_land_mask.py)</span></span>
+<span id="cb5-217"><a href="#cb5-217" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Bundled topography generator: <span class="co">[</span><span class="ot">`scripts/build_topography.py`</span><span class="co">](https://github.com/CliMT/climt/blob/develop/scripts/build_topography.py)</span></span>
+<span id="cb5-218"><a href="#cb5-218" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Default state registration: <span class="in">`climt/_core/initialization.py`</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

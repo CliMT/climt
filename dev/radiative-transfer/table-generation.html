@@ -279,6 +279,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul class="collapse">
   <li><a href="#choose-the-bands-and-g-points" id="toc-choose-the-bands-and-g-points" class="nav-link" data-scroll-target="#choose-the-bands-and-g-points">Choose the bands and g-points</a></li>
   <li><a href="#gases-whose-amount-varies-at-runtime" id="toc-gases-whose-amount-varies-at-runtime" class="nav-link" data-scroll-target="#gases-whose-amount-varies-at-runtime">Gases whose amount varies at runtime</a></li>
+  <li><a href="#resolution" id="toc-resolution" class="nav-link" data-scroll-target="#resolution">Resolution</a></li>
   <li><a href="#line-data-in-a-recipe" id="toc-line-data-in-a-recipe" class="nav-link" data-scroll-target="#line-data-in-a-recipe">Line data in a recipe</a></li>
   </ul></li>
   <li><a href="#the-hitran-and-mt_ckd-cache" id="toc-the-hitran-and-mt_ckd-cache" class="nav-link" data-scroll-target="#the-hitran-and-mt_ckd-cache">The HITRAN and MT_CKD cache</a></li>
@@ -377,6 +378,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li>Collision-induced absorption stays at the amounts the recipe gives.</li>
 </ul>
 <p>On a simple Titan column the first two change the outgoing longwave by less than 0.001 W m⁻² and the heating rates by less than 0.003 K/day.</p>
+</section>
+<section id="resolution" class="level3">
+<h3 class="anchored" data-anchor-id="resolution">Resolution</h3>
+<p><code>dnu_cm1</code> is the spacing of the wavenumbers at which absorption is computed, 0.1 cm⁻¹ in most recipes. The core of a line, 0.5 cm⁻¹ on either side, is summed exactly. Its wings are computed at wavenumbers at most 0.2 cm⁻¹ apart and interpolated between them (<code>WING_SPACING</code> in <code>scripts/spectral/data/kappa.py</code>).</p>
+<p>In climt 1.0.0 that distance was 2 cm⁻¹, which made the absorption between lines too high (<a href="https://github.com/CliMT/climt/issues/299">climt issue 299</a>). In two clear Earth columns it lowered the outgoing longwave by 0.5 and 0.9 W m⁻², and raised the absorbed sunlight by 0.1 W m⁻². At 0.2 cm⁻¹ the errors are 0.03 and 0.003 W m⁻² at most. The tables in climt have been rebuilt since, <code>earth_high_res_lw</code>, which climt downloads, among them.</p>
 </section>
 <section id="line-data-in-a-recipe" class="level3">
 <h3 class="anchored" data-anchor-id="line-data-in-a-recipe">Line data in a recipe</h3>
@@ -1073,120 +1079,133 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb19-166"><a href="#cb19-166" aria-hidden="true" tabindex="-1"></a>On a simple Titan column the first two change the outgoing longwave by less than</span>
 <span id="cb19-167"><a href="#cb19-167" aria-hidden="true" tabindex="-1"></a>0.001 W m⁻² and the heating rates by less than 0.003 K/day.</span>
 <span id="cb19-168"><a href="#cb19-168" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-169"><a href="#cb19-169" aria-hidden="true" tabindex="-1"></a><span class="fu">### Line data in a recipe</span></span>
+<span id="cb19-169"><a href="#cb19-169" aria-hidden="true" tabindex="-1"></a><span class="fu">### Resolution</span></span>
 <span id="cb19-170"><a href="#cb19-170" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-171"><a href="#cb19-171" aria-hidden="true" tabindex="-1"></a>Each absorbing gas has a <span class="in">`[lines.GAS]`</span> table:</span>
-<span id="cb19-172"><a href="#cb19-172" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-173"><a href="#cb19-173" aria-hidden="true" tabindex="-1"></a><span class="in">```toml</span></span>
-<span id="cb19-174"><a href="#cb19-174" aria-hidden="true" tabindex="-1"></a><span class="in">[lines.CO2]</span></span>
-<span id="cb19-175"><a href="#cb19-175" aria-hidden="true" tabindex="-1"></a><span class="in">source = "hitran"          # fetched from HITRANonline and cached</span></span>
-<span id="cb19-176"><a href="#cb19-176" aria-hidden="true" tabindex="-1"></a><span class="in">isotopologues = "all"      # the default; or a list, e.g. [1]</span></span>
-<span id="cb19-177"><a href="#cb19-177" aria-hidden="true" tabindex="-1"></a><span class="in">line_profile = "voigt"     # the default</span></span>
-<span id="cb19-178"><a href="#cb19-178" aria-hidden="true" tabindex="-1"></a><span class="in">cutoff_cm1 = 100.0         # required; the CORK recipes use 25 for H2O, 100 for other gases</span></span>
-<span id="cb19-179"><a href="#cb19-179" aria-hidden="true" tabindex="-1"></a><span class="in"># sha256 = "..."           # optional: pins the fetched line file</span></span>
-<span id="cb19-180"><a href="#cb19-180" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb19-171"><a href="#cb19-171" aria-hidden="true" tabindex="-1"></a><span class="in">`dnu_cm1`</span> is the spacing of the wavenumbers at which absorption is computed, 0.1 cm⁻¹ in</span>
+<span id="cb19-172"><a href="#cb19-172" aria-hidden="true" tabindex="-1"></a>most recipes. The core of a line, 0.5 cm⁻¹ on either side, is summed exactly. Its wings are</span>
+<span id="cb19-173"><a href="#cb19-173" aria-hidden="true" tabindex="-1"></a>computed at wavenumbers at most 0.2 cm⁻¹ apart and interpolated between them</span>
+<span id="cb19-174"><a href="#cb19-174" aria-hidden="true" tabindex="-1"></a>(<span class="in">`WING_SPACING`</span> in <span class="in">`scripts/spectral/data/kappa.py`</span>).</span>
+<span id="cb19-175"><a href="#cb19-175" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-176"><a href="#cb19-176" aria-hidden="true" tabindex="-1"></a>In climt 1.0.0 that distance was 2 cm⁻¹, which made the absorption between lines too high</span>
+<span id="cb19-177"><a href="#cb19-177" aria-hidden="true" tabindex="-1"></a>(<span class="co">[</span><span class="ot">climt issue 299</span><span class="co">](https://github.com/CliMT/climt/issues/299)</span>). In two clear Earth columns it</span>
+<span id="cb19-178"><a href="#cb19-178" aria-hidden="true" tabindex="-1"></a>lowered the outgoing longwave by 0.5 and 0.9 W m⁻², and raised the absorbed sunlight by</span>
+<span id="cb19-179"><a href="#cb19-179" aria-hidden="true" tabindex="-1"></a>0.1 W m⁻². At 0.2 cm⁻¹ the errors are 0.03 and 0.003 W m⁻² at most. The tables in climt have been</span>
+<span id="cb19-180"><a href="#cb19-180" aria-hidden="true" tabindex="-1"></a>rebuilt since, <span class="in">`earth_high_res_lw`</span>, which climt downloads, among them.</span>
 <span id="cb19-181"><a href="#cb19-181" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-182"><a href="#cb19-182" aria-hidden="true" tabindex="-1"></a><span class="fu">## The HITRAN and MT_CKD cache</span></span>
+<span id="cb19-182"><a href="#cb19-182" aria-hidden="true" tabindex="-1"></a><span class="fu">### Line data in a recipe</span></span>
 <span id="cb19-183"><a href="#cb19-183" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-184"><a href="#cb19-184" aria-hidden="true" tabindex="-1"></a>The first build of a gas fetches its lines from HITRANonline and caches</span>
-<span id="cb19-185"><a href="#cb19-185" aria-hidden="true" tabindex="-1"></a>them. Later builds reuse the cache. The cache is in</span>
-<span id="cb19-186"><a href="#cb19-186" aria-hidden="true" tabindex="-1"></a><span class="in">`~/.cache/climt/hitran/`</span>. Set <span class="in">`CLIMT_HITRAN_DIR`</span> to use another directory:</span>
-<span id="cb19-187"><a href="#cb19-187" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-188"><a href="#cb19-188" aria-hidden="true" tabindex="-1"></a><span class="in">```bash</span></span>
-<span id="cb19-189"><a href="#cb19-189" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">CLIMT_HITRAN_DIR</span><span class="op">=</span>/data/hitran</span>
-<span id="cb19-190"><a href="#cb19-190" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb19-191"><a href="#cb19-191" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-192"><a href="#cb19-192" aria-hidden="true" tabindex="-1"></a>The MT_CKD 4.3 water vapour continuum, <span class="in">`absco-ref_wv-mt-ckd.nc`</span>, is</span>
-<span id="cb19-193"><a href="#cb19-193" aria-hidden="true" tabindex="-1"></a>downloaded once into the <span class="in">`mtckd/`</span> subdirectory of the same cache. It is</span>
-<span id="cb19-194"><a href="#cb19-194" aria-hidden="true" tabindex="-1"></a>accepted only if its sha256 matches the one pinned in</span>
-<span id="cb19-195"><a href="#cb19-195" aria-hidden="true" tabindex="-1"></a><span class="in">`climt/lbl/mtckd.py`</span>, which also holds its URL.</span>
+<span id="cb19-184"><a href="#cb19-184" aria-hidden="true" tabindex="-1"></a>Each absorbing gas has a <span class="in">`[lines.GAS]`</span> table:</span>
+<span id="cb19-185"><a href="#cb19-185" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-186"><a href="#cb19-186" aria-hidden="true" tabindex="-1"></a><span class="in">```toml</span></span>
+<span id="cb19-187"><a href="#cb19-187" aria-hidden="true" tabindex="-1"></a><span class="in">[lines.CO2]</span></span>
+<span id="cb19-188"><a href="#cb19-188" aria-hidden="true" tabindex="-1"></a><span class="in">source = "hitran"          # fetched from HITRANonline and cached</span></span>
+<span id="cb19-189"><a href="#cb19-189" aria-hidden="true" tabindex="-1"></a><span class="in">isotopologues = "all"      # the default; or a list, e.g. [1]</span></span>
+<span id="cb19-190"><a href="#cb19-190" aria-hidden="true" tabindex="-1"></a><span class="in">line_profile = "voigt"     # the default</span></span>
+<span id="cb19-191"><a href="#cb19-191" aria-hidden="true" tabindex="-1"></a><span class="in">cutoff_cm1 = 100.0         # required; the CORK recipes use 25 for H2O, 100 for other gases</span></span>
+<span id="cb19-192"><a href="#cb19-192" aria-hidden="true" tabindex="-1"></a><span class="in"># sha256 = "..."           # optional: pins the fetched line file</span></span>
+<span id="cb19-193"><a href="#cb19-193" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb19-194"><a href="#cb19-194" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-195"><a href="#cb19-195" aria-hidden="true" tabindex="-1"></a><span class="fu">## The HITRAN and MT_CKD cache</span></span>
 <span id="cb19-196"><a href="#cb19-196" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-197"><a href="#cb19-197" aria-hidden="true" tabindex="-1"></a><span class="fu">## Working offline</span></span>
-<span id="cb19-198"><a href="#cb19-198" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-199"><a href="#cb19-199" aria-hidden="true" tabindex="-1"></a>Fill the cache on a machine with a network connection, by building once.</span>
-<span id="cb19-200"><a href="#cb19-200" aria-hidden="true" tabindex="-1"></a>Then copy the cache directory to the offline machine, and set:</span>
-<span id="cb19-201"><a href="#cb19-201" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-202"><a href="#cb19-202" aria-hidden="true" tabindex="-1"></a><span class="in">```bash</span></span>
-<span id="cb19-203"><a href="#cb19-203" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">CLIMT_HITRAN_OFFLINE</span><span class="op">=</span>1</span>
-<span id="cb19-204"><a href="#cb19-204" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb19-205"><a href="#cb19-205" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-206"><a href="#cb19-206" aria-hidden="true" tabindex="-1"></a>In offline mode, a missing line range or a missing MT_CKD file is an error</span>
-<span id="cb19-207"><a href="#cb19-207" aria-hidden="true" tabindex="-1"></a>that names the cache directory. Nothing is fetched.</span>
-<span id="cb19-208"><a href="#cb19-208" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-209"><a href="#cb19-209" aria-hidden="true" tabindex="-1"></a><span class="fu">## Citations</span></span>
-<span id="cb19-210"><a href="#cb19-210" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-211"><a href="#cb19-211" aria-hidden="true" tabindex="-1"></a>Each build records its line files and the MT_CKD file with their sha256,</span>
-<span id="cb19-212"><a href="#cb19-212" aria-hidden="true" tabindex="-1"></a>and the citations. If you use a built file, cite:</span>
-<span id="cb19-213"><a href="#cb19-213" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-214"><a href="#cb19-214" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>I.E. Gordon et al., The HITRAN2020 molecular spectroscopic database,</span>
-<span id="cb19-215"><a href="#cb19-215" aria-hidden="true" tabindex="-1"></a>  J. Quant. Spectrosc. Radiat. Transfer 277, 107949 (2022).</span>
-<span id="cb19-216"><a href="#cb19-216" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The HITRAN2024 edition paper (reference to be confirmed).</span>
-<span id="cb19-217"><a href="#cb19-217" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>R.V. Kochanov et al., HITRAN Application Programming Interface (HAPI),</span>
-<span id="cb19-218"><a href="#cb19-218" aria-hidden="true" tabindex="-1"></a>  J. Quant. Spectrosc. Radiat. Transfer 177, 15-30 (2016).</span>
-<span id="cb19-219"><a href="#cb19-219" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>E.J. Mlawer et al., The inclusion of the MT_CKD water vapor continuum</span>
-<span id="cb19-220"><a href="#cb19-220" aria-hidden="true" tabindex="-1"></a>  model in the HITRAN molecular spectroscopic database, J. Quant. Spectrosc.</span>
-<span id="cb19-221"><a href="#cb19-221" aria-hidden="true" tabindex="-1"></a>  Radiat. Transfer 306, 108645 (2023), when the file uses MT_CKD.</span>
-<span id="cb19-222"><a href="#cb19-222" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-223"><a href="#cb19-223" aria-hidden="true" tabindex="-1"></a><span class="fu">## Using a built file in climt</span></span>
-<span id="cb19-224"><a href="#cb19-224" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-225"><a href="#cb19-225" aria-hidden="true" tabindex="-1"></a>A CORK table is a netCDF file. Pass its path as <span class="in">`table`</span>:</span>
+<span id="cb19-197"><a href="#cb19-197" aria-hidden="true" tabindex="-1"></a>The first build of a gas fetches its lines from HITRANonline and caches</span>
+<span id="cb19-198"><a href="#cb19-198" aria-hidden="true" tabindex="-1"></a>them. Later builds reuse the cache. The cache is in</span>
+<span id="cb19-199"><a href="#cb19-199" aria-hidden="true" tabindex="-1"></a><span class="in">`~/.cache/climt/hitran/`</span>. Set <span class="in">`CLIMT_HITRAN_DIR`</span> to use another directory:</span>
+<span id="cb19-200"><a href="#cb19-200" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-201"><a href="#cb19-201" aria-hidden="true" tabindex="-1"></a><span class="in">```bash</span></span>
+<span id="cb19-202"><a href="#cb19-202" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">CLIMT_HITRAN_DIR</span><span class="op">=</span>/data/hitran</span>
+<span id="cb19-203"><a href="#cb19-203" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb19-204"><a href="#cb19-204" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-205"><a href="#cb19-205" aria-hidden="true" tabindex="-1"></a>The MT_CKD 4.3 water vapour continuum, <span class="in">`absco-ref_wv-mt-ckd.nc`</span>, is</span>
+<span id="cb19-206"><a href="#cb19-206" aria-hidden="true" tabindex="-1"></a>downloaded once into the <span class="in">`mtckd/`</span> subdirectory of the same cache. It is</span>
+<span id="cb19-207"><a href="#cb19-207" aria-hidden="true" tabindex="-1"></a>accepted only if its sha256 matches the one pinned in</span>
+<span id="cb19-208"><a href="#cb19-208" aria-hidden="true" tabindex="-1"></a><span class="in">`climt/lbl/mtckd.py`</span>, which also holds its URL.</span>
+<span id="cb19-209"><a href="#cb19-209" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-210"><a href="#cb19-210" aria-hidden="true" tabindex="-1"></a><span class="fu">## Working offline</span></span>
+<span id="cb19-211"><a href="#cb19-211" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-212"><a href="#cb19-212" aria-hidden="true" tabindex="-1"></a>Fill the cache on a machine with a network connection, by building once.</span>
+<span id="cb19-213"><a href="#cb19-213" aria-hidden="true" tabindex="-1"></a>Then copy the cache directory to the offline machine, and set:</span>
+<span id="cb19-214"><a href="#cb19-214" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-215"><a href="#cb19-215" aria-hidden="true" tabindex="-1"></a><span class="in">```bash</span></span>
+<span id="cb19-216"><a href="#cb19-216" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">CLIMT_HITRAN_OFFLINE</span><span class="op">=</span>1</span>
+<span id="cb19-217"><a href="#cb19-217" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb19-218"><a href="#cb19-218" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-219"><a href="#cb19-219" aria-hidden="true" tabindex="-1"></a>In offline mode, a missing line range or a missing MT_CKD file is an error</span>
+<span id="cb19-220"><a href="#cb19-220" aria-hidden="true" tabindex="-1"></a>that names the cache directory. Nothing is fetched.</span>
+<span id="cb19-221"><a href="#cb19-221" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-222"><a href="#cb19-222" aria-hidden="true" tabindex="-1"></a><span class="fu">## Citations</span></span>
+<span id="cb19-223"><a href="#cb19-223" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-224"><a href="#cb19-224" aria-hidden="true" tabindex="-1"></a>Each build records its line files and the MT_CKD file with their sha256,</span>
+<span id="cb19-225"><a href="#cb19-225" aria-hidden="true" tabindex="-1"></a>and the citations. If you use a built file, cite:</span>
 <span id="cb19-226"><a href="#cb19-226" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-227"><a href="#cb19-227" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb19-228"><a href="#cb19-228" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
-<span id="cb19-229"><a href="#cb19-229" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-230"><a href="#cb19-230" aria-hidden="true" tabindex="-1"></a>lw <span class="op">=</span> climt.CorkLongwaveRadiation(</span>
-<span id="cb19-231"><a href="#cb19-231" aria-hidden="true" tabindex="-1"></a>    optics<span class="op">=</span><span class="st">"correlated_k"</span>,</span>
-<span id="cb19-232"><a href="#cb19-232" aria-hidden="true" tabindex="-1"></a>    table<span class="op">=</span><span class="st">"./spectral_build/my_mars_lw/my_mars_lw_g8.nc"</span>,</span>
-<span id="cb19-233"><a href="#cb19-233" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb19-234"><a href="#cb19-234" aria-hidden="true" tabindex="-1"></a>sw <span class="op">=</span> climt.CorkShortwaveRadiation(</span>
-<span id="cb19-235"><a href="#cb19-235" aria-hidden="true" tabindex="-1"></a>    optics<span class="op">=</span><span class="st">"correlated_k"</span>,</span>
-<span id="cb19-236"><a href="#cb19-236" aria-hidden="true" tabindex="-1"></a>    table<span class="op">=</span><span class="st">"./spectral_build/my_mars_sw/my_mars_sw_g8.nc"</span>,</span>
-<span id="cb19-237"><a href="#cb19-237" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb19-238"><a href="#cb19-238" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb19-227"><a href="#cb19-227" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>I.E. Gordon et al., The HITRAN2020 molecular spectroscopic database,</span>
+<span id="cb19-228"><a href="#cb19-228" aria-hidden="true" tabindex="-1"></a>  J. Quant. Spectrosc. Radiat. Transfer 277, 107949 (2022).</span>
+<span id="cb19-229"><a href="#cb19-229" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>The HITRAN2024 edition paper (reference to be confirmed).</span>
+<span id="cb19-230"><a href="#cb19-230" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>R.V. Kochanov et al., HITRAN Application Programming Interface (HAPI),</span>
+<span id="cb19-231"><a href="#cb19-231" aria-hidden="true" tabindex="-1"></a>  J. Quant. Spectrosc. Radiat. Transfer 177, 15-30 (2016).</span>
+<span id="cb19-232"><a href="#cb19-232" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>E.J. Mlawer et al., The inclusion of the MT_CKD water vapor continuum</span>
+<span id="cb19-233"><a href="#cb19-233" aria-hidden="true" tabindex="-1"></a>  model in the HITRAN molecular spectroscopic database, J. Quant. Spectrosc.</span>
+<span id="cb19-234"><a href="#cb19-234" aria-hidden="true" tabindex="-1"></a>  Radiat. Transfer 306, 108645 (2023), when the file uses MT_CKD.</span>
+<span id="cb19-235"><a href="#cb19-235" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-236"><a href="#cb19-236" aria-hidden="true" tabindex="-1"></a><span class="fu">## Using a built file in climt</span></span>
+<span id="cb19-237"><a href="#cb19-237" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-238"><a href="#cb19-238" aria-hidden="true" tabindex="-1"></a>A CORK table is a netCDF file. Pass its path as <span class="in">`table`</span>:</span>
 <span id="cb19-239"><a href="#cb19-239" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-240"><a href="#cb19-240" aria-hidden="true" tabindex="-1"></a>The file name is the recipe's <span class="in">`name`</span> plus <span class="in">`.nc`</span>.</span>
-<span id="cb19-241"><a href="#cb19-241" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-242"><a href="#cb19-242" aria-hidden="true" tabindex="-1"></a>A SOCRATES spectral file is a pair: the file and its <span class="in">`&lt;name&gt;_k`</span> companion,</span>
-<span id="cb19-243"><a href="#cb19-243" aria-hidden="true" tabindex="-1"></a>in the same directory. Pass the path of the file as <span class="in">`spectral_file`</span>:</span>
-<span id="cb19-244"><a href="#cb19-244" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-245"><a href="#cb19-245" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb19-246"><a href="#cb19-246" aria-hidden="true" tabindex="-1"></a>lw <span class="op">=</span> climt.SocratesLongwave(spectral_file<span class="op">=</span><span class="st">"./spectral_build/&lt;stem&gt;/&lt;name&gt;"</span>)</span>
-<span id="cb19-247"><a href="#cb19-247" aria-hidden="true" tabindex="-1"></a>sw <span class="op">=</span> climt.SocratesShortwave(spectral_file<span class="op">=</span><span class="st">"./spectral_build/&lt;stem&gt;/&lt;name&gt;"</span>)</span>
-<span id="cb19-248"><a href="#cb19-248" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb19-249"><a href="#cb19-249" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-250"><a href="#cb19-250" aria-hidden="true" tabindex="-1"></a>See <span class="co">[</span><span class="ot">SOCRATES radiation</span><span class="co">](../user-guide/socrates.qmd)</span> for the other options.</span>
-<span id="cb19-251"><a href="#cb19-251" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-252"><a href="#cb19-252" aria-hidden="true" tabindex="-1"></a><span class="fu">## The SOCRATES validation harness</span></span>
-<span id="cb19-253"><a href="#cb19-253" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-254"><a href="#cb19-254" aria-hidden="true" tabindex="-1"></a>The harness runs stock SOCRATES on a spectral file, to check a built file</span>
-<span id="cb19-255"><a href="#cb19-255" aria-hidden="true" tabindex="-1"></a>against a reference file. You need it only for validation, not to build or</span>
-<span id="cb19-256"><a href="#cb19-256" aria-hidden="true" tabindex="-1"></a>use a file. It needs <span class="in">`gfortran`</span> and the SOCRATES source tree in</span>
-<span id="cb19-257"><a href="#cb19-257" aria-hidden="true" tabindex="-1"></a><span class="in">`SOCRATES_SRC`</span>:</span>
-<span id="cb19-258"><a href="#cb19-258" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-259"><a href="#cb19-259" aria-hidden="true" tabindex="-1"></a><span class="in">```bash</span></span>
-<span id="cb19-260"><a href="#cb19-260" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">SOCRATES_SRC</span><span class="op">=</span>/path/to/socrates</span>
-<span id="cb19-261"><a href="#cb19-261" aria-hidden="true" tabindex="-1"></a><span class="ex">scripts/spectral/socrates/harness/build_harness.sh</span></span>
-<span id="cb19-262"><a href="#cb19-262" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb19-263"><a href="#cb19-263" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-264"><a href="#cb19-264" aria-hidden="true" tabindex="-1"></a>See <span class="in">`scripts/spectral/socrates/harness/README.md`</span>.</span>
-<span id="cb19-265"><a href="#cb19-265" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-266"><a href="#cb19-266" aria-hidden="true" tabindex="-1"></a><span class="fu">## Chaverot's tables</span></span>
-<span id="cb19-267"><a href="#cb19-267" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-268"><a href="#cb19-268" aria-hidden="true" tabindex="-1"></a>The tables converted from G. Chaverot's</span>
-<span id="cb19-269"><a href="#cb19-269" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">Zenodo dataset</span><span class="co">](https://zenodo.org/records/16795590)</span> (CC-BY 4.0) do not go</span>
-<span id="cb19-270"><a href="#cb19-270" aria-hidden="true" tabindex="-1"></a>through this builder. Their converter stays separate, in</span>
-<span id="cb19-271"><a href="#cb19-271" aria-hidden="true" tabindex="-1"></a><span class="in">`scripts/generate_cork_tables.py`</span>. It needs <span class="in">`exo_k`</span>, which the <span class="in">`dev`</span> extra</span>
-<span id="cb19-272"><a href="#cb19-272" aria-hidden="true" tabindex="-1"></a>does not install:</span>
-<span id="cb19-273"><a href="#cb19-273" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-274"><a href="#cb19-274" aria-hidden="true" tabindex="-1"></a><span class="in">```bash</span></span>
-<span id="cb19-275"><a href="#cb19-275" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> scripts/generate_cork_tables.py <span class="dt">\</span></span>
-<span id="cb19-276"><a href="#cb19-276" aria-hidden="true" tabindex="-1"></a>    <span class="at">--input</span> /path/to/Earth_376ppmCO2_R500_10-30k.ktable.SI.h5 <span class="dt">\</span></span>
-<span id="cb19-277"><a href="#cb19-277" aria-hidden="true" tabindex="-1"></a>    <span class="at">--output</span> climt/_data/cork/correlated_k/earth_low_res_lw.nc <span class="dt">\</span></span>
-<span id="cb19-278"><a href="#cb19-278" aria-hidden="true" tabindex="-1"></a>    <span class="at">--kind</span> lw <span class="dt">\</span></span>
-<span id="cb19-279"><a href="#cb19-279" aria-hidden="true" tabindex="-1"></a>    <span class="at">--bands</span> 10,500,1250,2500,3250 <span class="dt">\</span></span>
-<span id="cb19-280"><a href="#cb19-280" aria-hidden="true" tabindex="-1"></a>    <span class="at">--ngpt</span> 2 <span class="dt">\</span></span>
-<span id="cb19-281"><a href="#cb19-281" aria-hidden="true" tabindex="-1"></a>    <span class="at">--mixture-molar-mass</span> 0.028964</span>
-<span id="cb19-282"><a href="#cb19-282" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb19-240"><a href="#cb19-240" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb19-241"><a href="#cb19-241" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> climt</span>
+<span id="cb19-242"><a href="#cb19-242" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-243"><a href="#cb19-243" aria-hidden="true" tabindex="-1"></a>lw <span class="op">=</span> climt.CorkLongwaveRadiation(</span>
+<span id="cb19-244"><a href="#cb19-244" aria-hidden="true" tabindex="-1"></a>    optics<span class="op">=</span><span class="st">"correlated_k"</span>,</span>
+<span id="cb19-245"><a href="#cb19-245" aria-hidden="true" tabindex="-1"></a>    table<span class="op">=</span><span class="st">"./spectral_build/my_mars_lw/my_mars_lw_g8.nc"</span>,</span>
+<span id="cb19-246"><a href="#cb19-246" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb19-247"><a href="#cb19-247" aria-hidden="true" tabindex="-1"></a>sw <span class="op">=</span> climt.CorkShortwaveRadiation(</span>
+<span id="cb19-248"><a href="#cb19-248" aria-hidden="true" tabindex="-1"></a>    optics<span class="op">=</span><span class="st">"correlated_k"</span>,</span>
+<span id="cb19-249"><a href="#cb19-249" aria-hidden="true" tabindex="-1"></a>    table<span class="op">=</span><span class="st">"./spectral_build/my_mars_sw/my_mars_sw_g8.nc"</span>,</span>
+<span id="cb19-250"><a href="#cb19-250" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb19-251"><a href="#cb19-251" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb19-252"><a href="#cb19-252" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-253"><a href="#cb19-253" aria-hidden="true" tabindex="-1"></a>The file name is the recipe's <span class="in">`name`</span> plus <span class="in">`.nc`</span>.</span>
+<span id="cb19-254"><a href="#cb19-254" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-255"><a href="#cb19-255" aria-hidden="true" tabindex="-1"></a>A SOCRATES spectral file is a pair: the file and its <span class="in">`&lt;name&gt;_k`</span> companion,</span>
+<span id="cb19-256"><a href="#cb19-256" aria-hidden="true" tabindex="-1"></a>in the same directory. Pass the path of the file as <span class="in">`spectral_file`</span>:</span>
+<span id="cb19-257"><a href="#cb19-257" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-258"><a href="#cb19-258" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb19-259"><a href="#cb19-259" aria-hidden="true" tabindex="-1"></a>lw <span class="op">=</span> climt.SocratesLongwave(spectral_file<span class="op">=</span><span class="st">"./spectral_build/&lt;stem&gt;/&lt;name&gt;"</span>)</span>
+<span id="cb19-260"><a href="#cb19-260" aria-hidden="true" tabindex="-1"></a>sw <span class="op">=</span> climt.SocratesShortwave(spectral_file<span class="op">=</span><span class="st">"./spectral_build/&lt;stem&gt;/&lt;name&gt;"</span>)</span>
+<span id="cb19-261"><a href="#cb19-261" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb19-262"><a href="#cb19-262" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-263"><a href="#cb19-263" aria-hidden="true" tabindex="-1"></a>See <span class="co">[</span><span class="ot">SOCRATES radiation</span><span class="co">](../user-guide/socrates.qmd)</span> for the other options.</span>
+<span id="cb19-264"><a href="#cb19-264" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-265"><a href="#cb19-265" aria-hidden="true" tabindex="-1"></a><span class="fu">## The SOCRATES validation harness</span></span>
+<span id="cb19-266"><a href="#cb19-266" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-267"><a href="#cb19-267" aria-hidden="true" tabindex="-1"></a>The harness runs stock SOCRATES on a spectral file, to check a built file</span>
+<span id="cb19-268"><a href="#cb19-268" aria-hidden="true" tabindex="-1"></a>against a reference file. You need it only for validation, not to build or</span>
+<span id="cb19-269"><a href="#cb19-269" aria-hidden="true" tabindex="-1"></a>use a file. It needs <span class="in">`gfortran`</span> and the SOCRATES source tree in</span>
+<span id="cb19-270"><a href="#cb19-270" aria-hidden="true" tabindex="-1"></a><span class="in">`SOCRATES_SRC`</span>:</span>
+<span id="cb19-271"><a href="#cb19-271" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-272"><a href="#cb19-272" aria-hidden="true" tabindex="-1"></a><span class="in">```bash</span></span>
+<span id="cb19-273"><a href="#cb19-273" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">SOCRATES_SRC</span><span class="op">=</span>/path/to/socrates</span>
+<span id="cb19-274"><a href="#cb19-274" aria-hidden="true" tabindex="-1"></a><span class="ex">scripts/spectral/socrates/harness/build_harness.sh</span></span>
+<span id="cb19-275"><a href="#cb19-275" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb19-276"><a href="#cb19-276" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-277"><a href="#cb19-277" aria-hidden="true" tabindex="-1"></a>See <span class="in">`scripts/spectral/socrates/harness/README.md`</span>.</span>
+<span id="cb19-278"><a href="#cb19-278" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-279"><a href="#cb19-279" aria-hidden="true" tabindex="-1"></a><span class="fu">## Chaverot's tables</span></span>
+<span id="cb19-280"><a href="#cb19-280" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-281"><a href="#cb19-281" aria-hidden="true" tabindex="-1"></a>The tables converted from G. Chaverot's</span>
+<span id="cb19-282"><a href="#cb19-282" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">Zenodo dataset</span><span class="co">](https://zenodo.org/records/16795590)</span> (CC-BY 4.0) do not go</span>
+<span id="cb19-283"><a href="#cb19-283" aria-hidden="true" tabindex="-1"></a>through this builder. Their converter stays separate, in</span>
+<span id="cb19-284"><a href="#cb19-284" aria-hidden="true" tabindex="-1"></a><span class="in">`scripts/generate_cork_tables.py`</span>. It needs <span class="in">`exo_k`</span>, which the <span class="in">`dev`</span> extra</span>
+<span id="cb19-285"><a href="#cb19-285" aria-hidden="true" tabindex="-1"></a>does not install:</span>
+<span id="cb19-286"><a href="#cb19-286" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-287"><a href="#cb19-287" aria-hidden="true" tabindex="-1"></a><span class="in">```bash</span></span>
+<span id="cb19-288"><a href="#cb19-288" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> scripts/generate_cork_tables.py <span class="dt">\</span></span>
+<span id="cb19-289"><a href="#cb19-289" aria-hidden="true" tabindex="-1"></a>    <span class="at">--input</span> /path/to/Earth_376ppmCO2_R500_10-30k.ktable.SI.h5 <span class="dt">\</span></span>
+<span id="cb19-290"><a href="#cb19-290" aria-hidden="true" tabindex="-1"></a>    <span class="at">--output</span> climt/_data/cork/correlated_k/earth_low_res_lw.nc <span class="dt">\</span></span>
+<span id="cb19-291"><a href="#cb19-291" aria-hidden="true" tabindex="-1"></a>    <span class="at">--kind</span> lw <span class="dt">\</span></span>
+<span id="cb19-292"><a href="#cb19-292" aria-hidden="true" tabindex="-1"></a>    <span class="at">--bands</span> 10,500,1250,2500,3250 <span class="dt">\</span></span>
+<span id="cb19-293"><a href="#cb19-293" aria-hidden="true" tabindex="-1"></a>    <span class="at">--ngpt</span> 2 <span class="dt">\</span></span>
+<span id="cb19-294"><a href="#cb19-294" aria-hidden="true" tabindex="-1"></a>    <span class="at">--mixture-molar-mass</span> 0.028964</span>
+<span id="cb19-295"><a href="#cb19-295" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

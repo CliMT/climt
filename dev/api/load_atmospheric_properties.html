@@ -196,6 +196,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>Load an atmospheric profile and set sympl constants accordingly.</p>
 <p>Takes a snapshot of the current constants before applying changes, so that reset_atmospheric_properties() can restore them.</p>
 <p>Args: name_or_path: Built-in profile name (e.g., “earth”, “mars”, “hot_jupiter”) or path to a custom .toml file.</p>
+<p>Raises: ValueError: If the profile leaves out a constant that every planet has (gravity, radius, rotation rate, the dry air’s molar mass, gas constant and heat capacity, and the reference air pressure and temperature). No constant is changed then.</p>
 
 
 <!-- -->
@@ -667,7 +668,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>Args:</span>
 <span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    name_or_path: Built-in profile name (e.g., "earth", "mars",</span>
-<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>        "hot_jupiter") or path to a custom .toml file.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>        "hot_jupiter") or path to a custom .toml file.</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>Raises:</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>    ValueError: If the profile leaves out a constant that every planet</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>        has (gravity, radius, rotation rate, the dry air's molar mass, gas</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>        constant and heat capacity, and the reference air pressure and</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>        temperature). No constant is changed then.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

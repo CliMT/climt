@@ -366,6 +366,18 @@ window.Quarto = {
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/cloud_physics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cloud and rain, in columns and for a model that resolves clouds</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/tiedtke_forbes_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Clouds with ice: ECMWF’s scheme</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/dry_convective_adjustment.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Dry convective adjustment</span></a>
   </div>
@@ -380,6 +392,12 @@ window.Quarto = {
   <div class="sidebar-item-container"> 
   <a href="../user-guide/stable_boundary_layer.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Stable boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/ysu_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">YSU nonlocal boundary layer</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -557,7 +575,7 @@ window.Quarto = {
 <p>The Emanuel convection scheme <span class="citation" data-cites="emanuel1999">(<a href="#ref-emanuel1999" role="doc-biblioref">Emanuel and Živković-Rothman 1999</a>)</span> is a mass-flux parameterization designed for use in climate models. It emphasizes the accurate representation of convective water fluxes and microphysical processes, which are critical for controlling atmospheric water vapor and its associated feedback on climate.</p>
 <p>Unlike many other schemes, it avoids the “entraining plume” model in favor of a <strong>buoyancy-sorting hypothesis</strong>. This approach assumes that mixing between clouds and their environment is episodic and inhomogeneous, leading to a spectrum of mixtures that ascend or descend to their respective levels of neutral buoyancy.</p>
 <figure class="align-center figure">
-<img src="./emanuel_convection_schematic.png" width="600" alt="Schematic representation of the Emanuel Convection Scheme logic." class="figure-img">
+<img src="../emanuel_convection_schematic.png" width="600" alt="Schematic representation of the Emanuel Convection Scheme logic." class="figure-img">
 <figcaption aria-hidden="true">
 <em>Schematic representation of the Emanuel Convection Scheme logic.</em>
 </figcaption>
@@ -1086,7 +1104,7 @@ Emanuel, K. A., and M. Živković-Rothman. 1999. <span>“Development and Evalua
 <span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>to their respective levels of neutral buoyancy.</span>
 <span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a><span class="dt">&lt;</span><span class="kw">figure</span><span class="ot"> class</span><span class="op">=</span><span class="st">"align-center"</span><span class="dt">&gt;</span></span>
-<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a><span class="dt">&lt;</span><span class="kw">img</span><span class="ot"> src</span><span class="op">=</span><span class="st">"./emanuel_convection_schematic.png"</span><span class="ot"> width</span><span class="op">=</span><span class="st">"600"</span></span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a><span class="dt">&lt;</span><span class="kw">img</span><span class="ot"> src</span><span class="op">=</span><span class="st">"../emanuel_convection_schematic.png"</span><span class="ot"> width</span><span class="op">=</span><span class="st">"600"</span></span>
 <span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a><span class="ot">alt</span><span class="op">=</span><span class="st">"Schematic representation of the Emanuel Convection Scheme logic."</span><span class="ot"> </span><span class="dt">/&gt;</span></span>
 <span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a><span class="dt">&lt;</span><span class="kw">figcaption</span><span class="ot"> aria-hidden</span><span class="op">=</span><span class="st">"true"</span><span class="dt">&gt;&lt;</span><span class="kw">em</span><span class="dt">&gt;</span>Schematic representation of the</span>
 <span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>Emanuel Convection Scheme logic.<span class="dt">&lt;/</span><span class="kw">em</span><span class="dt">&gt;&lt;/</span><span class="kw">figcaption</span><span class="dt">&gt;</span></span>

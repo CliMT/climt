@@ -194,7 +194,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h1>IceSheet</h1>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>IceSheet(maximum_snow_ice_height<span class="op">=</span><span class="dv">10</span>, <span class="op">**</span>kwargs)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Deprecated monolithic 1-d snow-ice energy balance model.</p>
-<p>.. deprecated:: <code>IceSheet</code> used to handle <code>sea_ice</code>, <code>land_ice</code> and <code>land</code> columns in a single component with a hand-rolled tridiagonal solve. It has been split into :class:<code>~climt._components.sea_ice.SeaIce</code> (owns <code>area_type == "sea_ice"</code>) and :class:<code>~climt._components.land_ice.LandIce</code> (owns <code>area_type in ("land", "land_ice")</code>), each built on the shared implicit column solver in :mod:<code>climt._core.snow_ice_column</code>, with defect fixes relative to this monolith documented in their docstrings (basal boundary condition, thickness clamping, albedo configuration, melt-energy handling).</p>
+<p>.. deprecated:: <code>IceSheet</code> used to handle <code>sea_ice</code>, <code>land_ice</code> and <code>land</code> columns in a single component with a hand-rolled tridiagonal solve. It has been split into :class:<code>~climt._components.sea_ice.SeaIce</code> (owns <code>area_type == "sea_ice"</code>) and :class:<code>~climt._components.land_ice.LandIce</code> (owns <code>area_type in ("land", "land_ice")</code>), each built on the shared implicit column step in :mod:<code>climt._core.ice_column</code>, with defect fixes relative to this monolith documented in their docstrings (basal boundary condition, thickness clamping, albedo configuration, melt-energy handling).</p>
 <pre><code>``IceSheet`` is now a thin dispatching shim that constructs a
 ``SeaIce`` and a ``LandIce`` instance and merges their per-column
 results, kept only so that existing callers keep working. New code
@@ -682,7 +682,7 @@ diagnostic on land/land-ice columns should use ``LandIce``'s
 <span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>    (owns ``area_type == "sea_ice"``) and</span>
 <span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    <span class="sc">:class:</span><span class="in">`~climt._components.land_ice.LandIce`</span> (owns</span>
 <span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>    ``area_type in ("land", "land_ice")``), each built on the shared</span>
-<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>    implicit column solver in <span class="sc">:mod:</span><span class="in">`climt._core.snow_ice_column`</span>, with</span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>    implicit column step in <span class="sc">:mod:</span><span class="in">`climt._core.ice_column`</span>, with</span>
 <span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>    defect fixes relative to this monolith documented in their</span>
 <span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>    docstrings (basal boundary condition, thickness clamping, albedo</span>
 <span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>    configuration, melt-energy handling).</span>

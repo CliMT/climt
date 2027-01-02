@@ -318,6 +318,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/cloud_physics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cloud and rain, in columns and for a model that resolves clouds</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/tiedtke_forbes_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Clouds with ice: ECMWF’s scheme</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/dry_convective_adjustment.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Dry convective adjustment</span></a>
   </div>
@@ -332,6 +344,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <div class="sidebar-item-container"> 
   <a href="../user-guide/stable_boundary_layer.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Stable boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/ysu_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">YSU nonlocal boundary layer</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -539,18 +557,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td><code>[GlobalMean(), Mean(Every(days=1))]</code></td>
 </tr>
 <tr class="even">
+<td>a daily mean over a box</td>
+<td><code>[BoxMean(lat=(25, 34), lon=(70, 76)), Mean(Every(days=1))]</code></td>
+</tr>
+<tr class="odd">
 <td>the mean daily maximum of each month</td>
 <td><code>[Max(Every(days=1)), Mean(Monthly())]</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>the hottest day of each month</td>
 <td><code>[Mean(Every(days=1)), Max(Monthly())]</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>the heaviest 3-hour rain of each month</td>
 <td><code>[Mean(Every(hours=3)), Max(Monthly())]</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>a tracker on 3-hourly means at 300 hPa</td>
 <td><code>[PressureLevels([30000]), Mean(Every(hours=3)), MyTracker(Monthly())]</code></td>
 </tr>
@@ -558,7 +580,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </table>
 <p>All the recipes use these imports, and a <code>model</code> made by <code>build_column_model</code> or <code>build_gcm</code>:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> datetime, timedelta</span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> (Checkpoint, Derived, Every, GlobalMean, HostStep, Max, Mean, Min,</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> (BoxMean, Checkpoint, Derived, Every, GlobalMean, HostStep, Max, Mean, Min,</span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>                      Monthly, Output, OutputPlan, PressureLevels, Sample, Transform,</span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>                      ZonalMean, ArraySpec, open_run)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <section id="daily-means-on-pressure-levels" class="level2">
@@ -1205,252 +1227,253 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb15-13"><a href="#cb15-13" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> daily means on pressure levels <span class="pp">|</span> <span class="in">`[PressureLevels(p), Mean(Every(days=1))]`</span> <span class="pp">|</span></span>
 <span id="cb15-14"><a href="#cb15-14" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> a monthly zonal mean <span class="pp">|</span> <span class="in">`[ZonalMean(), Mean(Monthly())]`</span> <span class="pp">|</span></span>
 <span id="cb15-15"><a href="#cb15-15" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> a daily global mean <span class="pp">|</span> <span class="in">`[GlobalMean(), Mean(Every(days=1))]`</span> <span class="pp">|</span></span>
-<span id="cb15-16"><a href="#cb15-16" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> the mean daily maximum of each month <span class="pp">|</span> <span class="in">`[Max(Every(days=1)), Mean(Monthly())]`</span> <span class="pp">|</span></span>
-<span id="cb15-17"><a href="#cb15-17" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> the hottest day of each month <span class="pp">|</span> <span class="in">`[Mean(Every(days=1)), Max(Monthly())]`</span> <span class="pp">|</span></span>
-<span id="cb15-18"><a href="#cb15-18" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> the heaviest 3-hour rain of each month <span class="pp">|</span> <span class="in">`[Mean(Every(hours=3)), Max(Monthly())]`</span> <span class="pp">|</span></span>
-<span id="cb15-19"><a href="#cb15-19" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> a tracker on 3-hourly means at 300 hPa <span class="pp">|</span> <span class="in">`[PressureLevels([30000]), Mean(Every(hours=3)), MyTracker(Monthly())]`</span> <span class="pp">|</span></span>
-<span id="cb15-20"><a href="#cb15-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-21"><a href="#cb15-21" aria-hidden="true" tabindex="-1"></a>All the recipes use these imports, and a <span class="in">`model`</span> made by <span class="in">`build_column_model`</span> or</span>
-<span id="cb15-22"><a href="#cb15-22" aria-hidden="true" tabindex="-1"></a><span class="in">`build_gcm`</span>:</span>
-<span id="cb15-23"><a href="#cb15-23" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-24"><a href="#cb15-24" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb15-25"><a href="#cb15-25" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> datetime, timedelta</span>
-<span id="cb15-26"><a href="#cb15-26" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> (Checkpoint, Derived, Every, GlobalMean, HostStep, Max, Mean, Min,</span>
-<span id="cb15-27"><a href="#cb15-27" aria-hidden="true" tabindex="-1"></a>                      Monthly, Output, OutputPlan, PressureLevels, Sample, Transform,</span>
-<span id="cb15-28"><a href="#cb15-28" aria-hidden="true" tabindex="-1"></a>                      ZonalMean, ArraySpec, open_run)</span>
-<span id="cb15-29"><a href="#cb15-29" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb15-30"><a href="#cb15-30" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-31"><a href="#cb15-31" aria-hidden="true" tabindex="-1"></a><span class="fu">## Daily means on pressure levels</span></span>
-<span id="cb15-32"><a href="#cb15-32" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-33"><a href="#cb15-33" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb15-34"><a href="#cb15-34" aria-hidden="true" tabindex="-1"></a>levels <span class="op">=</span> PressureLevels([<span class="dv">100000</span>, <span class="dv">92500</span>, <span class="dv">85000</span>, <span class="dv">70000</span>, <span class="dv">50000</span>,</span>
-<span id="cb15-35"><a href="#cb15-35" aria-hidden="true" tabindex="-1"></a>                         <span class="dv">30000</span>, <span class="dv">25000</span>, <span class="dv">20000</span>, <span class="dv">10000</span>, <span class="dv">5000</span>])      <span class="co"># Pa</span></span>
-<span id="cb15-36"><a href="#cb15-36" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-37"><a href="#cb15-37" aria-hidden="true" tabindex="-1"></a>daily <span class="op">=</span> Output(<span class="st">"daily"</span>, [<span class="st">"air_temperature"</span>, <span class="st">"eastward_wind"</span>, <span class="st">"northward_wind"</span>,</span>
-<span id="cb15-38"><a href="#cb15-38" aria-hidden="true" tabindex="-1"></a>                         <span class="st">"specific_humidity"</span>],</span>
-<span id="cb15-39"><a href="#cb15-39" aria-hidden="true" tabindex="-1"></a>               [levels, Mean(Every(days<span class="op">=</span><span class="dv">1</span>))])</span>
-<span id="cb15-40"><a href="#cb15-40" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb15-41"><a href="#cb15-41" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-42"><a href="#cb15-42" aria-hidden="true" tabindex="-1"></a>The result has the dimensions <span class="in">`time, plev, lat, lon`</span>. Where a level is below the</span>
-<span id="cb15-43"><a href="#cb15-43" aria-hidden="true" tabindex="-1"></a>lowest model level, that step is left out of the mean. <span class="in">`n_valid_air_temperature`</span></span>
-<span id="cb15-44"><a href="#cb15-44" aria-hidden="true" tabindex="-1"></a>(one for each field) says how many steps went into each value, so you can mask</span>
-<span id="cb15-45"><a href="#cb15-45" aria-hidden="true" tabindex="-1"></a>points that were above ground for only part of the day.</span>
-<span id="cb15-46"><a href="#cb15-46" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-47"><a href="#cb15-47" aria-hidden="true" tabindex="-1"></a><span class="fu">## A climate run</span></span>
-<span id="cb15-48"><a href="#cb15-48" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-49"><a href="#cb15-49" aria-hidden="true" tabindex="-1"></a>One plan holds everything the run writes. Each output has its own fields and its</span>
-<span id="cb15-50"><a href="#cb15-50" aria-hidden="true" tabindex="-1"></a>own timing, and <span class="in">`Checkpoint`</span> with <span class="in">`resume="latest"`</span> lets you repeat the same script</span>
-<span id="cb15-51"><a href="#cb15-51" aria-hidden="true" tabindex="-1"></a>to continue the run.</span>
-<span id="cb15-52"><a href="#cb15-52" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-53"><a href="#cb15-53" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb15-54"><a href="#cb15-54" aria-hidden="true" tabindex="-1"></a>winds <span class="op">=</span> [<span class="st">"eastward_wind"</span>, <span class="st">"northward_wind"</span>]</span>
-<span id="cb15-55"><a href="#cb15-55" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-56"><a href="#cb15-56" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> climate_plan(path):</span>
-<span id="cb15-57"><a href="#cb15-57" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> OutputPlan(path, [</span>
-<span id="cb15-58"><a href="#cb15-58" aria-hidden="true" tabindex="-1"></a>        Output(<span class="st">"monthly"</span>, [<span class="st">"surface_temperature"</span>, <span class="st">"convective_precipitation_rate"</span>],</span>
-<span id="cb15-59"><a href="#cb15-59" aria-hidden="true" tabindex="-1"></a>               [Mean(Monthly())]),</span>
-<span id="cb15-60"><a href="#cb15-60" aria-hidden="true" tabindex="-1"></a>        Output(<span class="st">"monthly_plev"</span>, winds <span class="op">+</span> [<span class="st">"air_temperature"</span>], [levels, Mean(Monthly())]),</span>
-<span id="cb15-61"><a href="#cb15-61" aria-hidden="true" tabindex="-1"></a>        Output(<span class="st">"zonal"</span>, winds <span class="op">+</span> [<span class="st">"air_temperature"</span>, <span class="st">"air_pressure"</span>, <span class="st">"latitude"</span>],</span>
-<span id="cb15-62"><a href="#cb15-62" aria-hidden="true" tabindex="-1"></a>               [ZonalMean(), Mean(Monthly())]),</span>
-<span id="cb15-63"><a href="#cb15-63" aria-hidden="true" tabindex="-1"></a>        Output(<span class="st">"global"</span>, [<span class="st">"surface_temperature"</span>], [GlobalMean(), Mean(Every(days<span class="op">=</span><span class="dv">1</span>))]),</span>
-<span id="cb15-64"><a href="#cb15-64" aria-hidden="true" tabindex="-1"></a>        Output(<span class="st">"snapshots"</span>, [<span class="st">"surface_air_pressure"</span>], [Sample(Every(hours<span class="op">=</span><span class="dv">6</span>))]),</span>
-<span id="cb15-65"><a href="#cb15-65" aria-hidden="true" tabindex="-1"></a>        Checkpoint(Every(days<span class="op">=</span><span class="dv">30</span>)),</span>
-<span id="cb15-66"><a href="#cb15-66" aria-hidden="true" tabindex="-1"></a>    ], resume<span class="op">=</span><span class="st">"latest"</span>)</span>
-<span id="cb15-67"><a href="#cb15-67" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb15-68"><a href="#cb15-68" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-69"><a href="#cb15-69" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb15-70"><a href="#cb15-70" aria-hidden="true" tabindex="-1"></a>plan <span class="op">=</span> climate_plan(<span class="st">"runs/control"</span>)</span>
-<span id="cb15-71"><a href="#cb15-71" aria-hidden="true" tabindex="-1"></a>model.run_until(datetime(<span class="dv">2010</span>, <span class="dv">1</span>, <span class="dv">1</span>), outputs<span class="op">=</span>plan)</span>
-<span id="cb15-72"><a href="#cb15-72" aria-hidden="true" tabindex="-1"></a>plan.close()</span>
-<span id="cb15-73"><a href="#cb15-73" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb15-74"><a href="#cb15-74" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-75"><a href="#cb15-75" aria-hidden="true" tabindex="-1"></a><span class="fu">## Extremes</span></span>
-<span id="cb15-76"><a href="#cb15-76" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-77"><a href="#cb15-77" aria-hidden="true" tabindex="-1"></a>The order of the two time steps says which extreme you mean.</span>
-<span id="cb15-78"><a href="#cb15-78" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-79"><a href="#cb15-79" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb15-80"><a href="#cb15-80" aria-hidden="true" tabindex="-1"></a>extremes <span class="op">=</span> [</span>
-<span id="cb15-81"><a href="#cb15-81" aria-hidden="true" tabindex="-1"></a>    <span class="co"># mean over the month of each day's highest and lowest temperature</span></span>
-<span id="cb15-82"><a href="#cb15-82" aria-hidden="true" tabindex="-1"></a>    Output(<span class="st">"mean_daily_max"</span>, [<span class="st">"surface_temperature"</span>], [Max(Every(days<span class="op">=</span><span class="dv">1</span>)), Mean(Monthly())]),</span>
-<span id="cb15-83"><a href="#cb15-83" aria-hidden="true" tabindex="-1"></a>    Output(<span class="st">"mean_daily_min"</span>, [<span class="st">"surface_temperature"</span>], [Min(Every(days<span class="op">=</span><span class="dv">1</span>)), Mean(Monthly())]),</span>
-<span id="cb15-84"><a href="#cb15-84" aria-hidden="true" tabindex="-1"></a>    <span class="co"># the hottest day: the highest daily mean of the month</span></span>
-<span id="cb15-85"><a href="#cb15-85" aria-hidden="true" tabindex="-1"></a>    Output(<span class="st">"hottest_day"</span>, [<span class="st">"surface_temperature"</span>], [Mean(Every(days<span class="op">=</span><span class="dv">1</span>)), Max(Monthly())]),</span>
-<span id="cb15-86"><a href="#cb15-86" aria-hidden="true" tabindex="-1"></a>    <span class="co"># the heaviest rain over any 3 hours that start at 00:00, 03:00, ...</span></span>
-<span id="cb15-87"><a href="#cb15-87" aria-hidden="true" tabindex="-1"></a>    Output(<span class="st">"rx3hour"</span>, [<span class="st">"convective_precipitation_rate"</span>],</span>
-<span id="cb15-88"><a href="#cb15-88" aria-hidden="true" tabindex="-1"></a>           [Mean(Every(hours<span class="op">=</span><span class="dv">3</span>)), Max(Monthly())]),</span>
-<span id="cb15-89"><a href="#cb15-89" aria-hidden="true" tabindex="-1"></a>]</span>
-<span id="cb15-90"><a href="#cb15-90" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb15-91"><a href="#cb15-91" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-92"><a href="#cb15-92" aria-hidden="true" tabindex="-1"></a><span class="fu">## A quantity the model does not hold</span></span>
-<span id="cb15-93"><a href="#cb15-93" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-94"><a href="#cb15-94" aria-hidden="true" tabindex="-1"></a>A <span class="in">`Derived`</span> field is computed from model fields at every step, before the output's</span>
-<span id="cb15-95"><a href="#cb15-95" aria-hidden="true" tabindex="-1"></a>own steps. Its function takes <span class="in">`xp`</span> (numpy or <span class="in">`jax.numpy`</span>), so it runs on both backends.</span>
-<span id="cb15-96"><a href="#cb15-96" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-97"><a href="#cb15-97" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb15-98"><a href="#cb15-98" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> wind_speed(xp, eastward_wind, northward_wind):</span>
-<span id="cb15-99"><a href="#cb15-99" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> xp.hypot(eastward_wind, northward_wind)</span>
-<span id="cb15-100"><a href="#cb15-100" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-101"><a href="#cb15-101" aria-hidden="true" tabindex="-1"></a>speed <span class="op">=</span> Derived(<span class="st">"wind_speed"</span>, <span class="st">"m s^-1"</span>, (<span class="st">"mid_levels"</span>, <span class="st">"lat"</span>, <span class="st">"lon"</span>), winds, wind_speed)</span>
-<span id="cb15-102"><a href="#cb15-102" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-103"><a href="#cb15-103" aria-hidden="true" tabindex="-1"></a>jet <span class="op">=</span> Output(<span class="st">"jet"</span>, [speed], [PressureLevels([<span class="dv">20000</span>]), Mean(Every(days<span class="op">=</span><span class="dv">1</span>)), Max(Monthly())])</span>
-<span id="cb15-104"><a href="#cb15-104" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb15-105"><a href="#cb15-105" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-106"><a href="#cb15-106" aria-hidden="true" tabindex="-1"></a><span class="fu">## Eddy fluxes</span></span>
-<span id="cb15-107"><a href="#cb15-107" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-108"><a href="#cb15-108" aria-hidden="true" tabindex="-1"></a>The transient eddy heat flux is the mean of *vT* minus the product of the means.</span>
-<span id="cb15-109"><a href="#cb15-109" aria-hidden="true" tabindex="-1"></a>Write the three means together and subtract afterwards:</span>
-<span id="cb15-110"><a href="#cb15-110" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-111"><a href="#cb15-111" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb15-112"><a href="#cb15-112" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> v_times_t(xp, northward_wind, air_temperature):</span>
-<span id="cb15-113"><a href="#cb15-113" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> northward_wind <span class="op">*</span> air_temperature</span>
-<span id="cb15-114"><a href="#cb15-114" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-115"><a href="#cb15-115" aria-hidden="true" tabindex="-1"></a>vt <span class="op">=</span> Derived(<span class="st">"product_of_northward_wind_and_air_temperature"</span>, <span class="st">"K m s^-1"</span>,</span>
-<span id="cb15-116"><a href="#cb15-116" aria-hidden="true" tabindex="-1"></a>             (<span class="st">"mid_levels"</span>, <span class="st">"lat"</span>, <span class="st">"lon"</span>),</span>
-<span id="cb15-117"><a href="#cb15-117" aria-hidden="true" tabindex="-1"></a>             [<span class="st">"northward_wind"</span>, <span class="st">"air_temperature"</span>], v_times_t)</span>
-<span id="cb15-118"><a href="#cb15-118" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-119"><a href="#cb15-119" aria-hidden="true" tabindex="-1"></a>fluxes <span class="op">=</span> Output(<span class="st">"fluxes"</span>, [<span class="st">"northward_wind"</span>, <span class="st">"air_temperature"</span>, vt],</span>
-<span id="cb15-120"><a href="#cb15-120" aria-hidden="true" tabindex="-1"></a>                [PressureLevels([<span class="dv">85000</span>]), Mean(Monthly())])</span>
-<span id="cb15-121"><a href="#cb15-121" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb15-122"><a href="#cb15-122" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-123"><a href="#cb15-123" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb15-124"><a href="#cb15-124" aria-hidden="true" tabindex="-1"></a>f <span class="op">=</span> open_run(<span class="st">"runs/eddies"</span>)[<span class="st">"fluxes"</span>]</span>
-<span id="cb15-125"><a href="#cb15-125" aria-hidden="true" tabindex="-1"></a>eddy_heat_flux <span class="op">=</span> (f[<span class="st">"product_of_northward_wind_and_air_temperature"</span>]</span>
-<span id="cb15-126"><a href="#cb15-126" aria-hidden="true" tabindex="-1"></a>                  <span class="op">-</span> f[<span class="st">"northward_wind"</span>] <span class="op">*</span> f[<span class="st">"air_temperature"</span>])      <span class="co"># K m s^-1</span></span>
-<span id="cb15-127"><a href="#cb15-127" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb15-128"><a href="#cb15-128" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-129"><a href="#cb15-129" aria-hidden="true" tabindex="-1"></a><span class="in">`eddy_heat_flux.mean("lon")`</span> is its zonal mean.</span>
-<span id="cb15-130"><a href="#cb15-130" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-131"><a href="#cb15-131" aria-hidden="true" tabindex="-1"></a><span class="fu">## Every step at one place</span></span>
-<span id="cb15-132"><a href="#cb15-132" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-133"><a href="#cb15-133" aria-hidden="true" tabindex="-1"></a>A station record needs one column of the grid, not all of it. This step of your own</span>
-<span id="cb15-134"><a href="#cb15-134" aria-hidden="true" tabindex="-1"></a>keeps one grid point:</span>
-<span id="cb15-135"><a href="#cb15-135" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-136"><a href="#cb15-136" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb15-137"><a href="#cb15-137" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Station(Transform):</span>
-<span id="cb15-138"><a href="#cb15-138" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""The column at grid indices (j, i)."""</span></span>
-<span id="cb15-139"><a href="#cb15-139" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-140"><a href="#cb15-140" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, j, i):</span>
-<span id="cb15-141"><a href="#cb15-141" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.j, <span class="va">self</span>.i <span class="op">=</span> j, i</span>
-<span id="cb15-142"><a href="#cb15-142" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-143"><a href="#cb15-143" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> spec(<span class="va">self</span>, spec):                   <span class="co"># lat and lon, the last two axes, go</span></span>
-<span id="cb15-144"><a href="#cb15-144" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> ArraySpec(spec.units, spec.dims[:<span class="op">-</span><span class="dv">2</span>], spec.shape[:<span class="op">-</span><span class="dv">2</span>])</span>
-<span id="cb15-145"><a href="#cb15-145" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-146"><a href="#cb15-146" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="bu">apply</span>(<span class="va">self</span>, field, xp):</span>
-<span id="cb15-147"><a href="#cb15-147" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> field[..., <span class="va">self</span>.j, <span class="va">self</span>.i]</span>
-<span id="cb15-148"><a href="#cb15-148" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-149"><a href="#cb15-149" aria-hidden="true" tabindex="-1"></a>station <span class="op">=</span> Output(<span class="st">"station"</span>, [<span class="st">"air_temperature"</span>, <span class="st">"air_pressure"</span>, <span class="st">"surface_temperature"</span>],</span>
-<span id="cb15-150"><a href="#cb15-150" aria-hidden="true" tabindex="-1"></a>                 [Station(<span class="dv">0</span>, <span class="dv">0</span>), Sample(Every(minutes<span class="op">=</span><span class="dv">30</span>))])</span>
-<span id="cb15-151"><a href="#cb15-151" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb15-152"><a href="#cb15-152" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-153"><a href="#cb15-153" aria-hidden="true" tabindex="-1"></a>Use the model's time step as the period to keep every step.</span>
-<span id="cb15-154"><a href="#cb15-154" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-155"><a href="#cb15-155" aria-hidden="true" tabindex="-1"></a><span class="fu">## Tracking wave packets</span></span>
-<span id="cb15-156"><a href="#cb15-156" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-157"><a href="#cb15-157" aria-hidden="true" tabindex="-1"></a>A tracker is Python code that runs on the host, so it is a <span class="in">`HostStep`</span> and comes last.</span>
-<span id="cb15-158"><a href="#cb15-158" aria-hidden="true" tabindex="-1"></a>It receives what the step before it passes on: here one map of *v* every 3 hours. This</span>
-<span id="cb15-159"><a href="#cb15-159" aria-hidden="true" tabindex="-1"></a>one uses waper, which finds the features of each map in <span class="in">`update`</span>, and at the end of the</span>
-<span id="cb15-160"><a href="#cb15-160" aria-hidden="true" tabindex="-1"></a>month links them into tracks in <span class="in">`emit`</span>:</span>
-<span id="cb15-161"><a href="#cb15-161" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-162"><a href="#cb15-162" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb15-163"><a href="#cb15-163" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> xarray <span class="im">as</span> xr</span>
-<span id="cb15-164"><a href="#cb15-164" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> waper.interface.api <span class="im">import</span> WaperConfig, _identify_rwps</span>
-<span id="cb15-165"><a href="#cb15-165" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> waper.tracking.feature_tracks <span class="im">import</span> (extract_features, feature_tracks_to_dataframe,</span>
-<span id="cb15-166"><a href="#cb15-166" aria-hidden="true" tabindex="-1"></a>                                           track_features)</span>
-<span id="cb15-167"><a href="#cb15-167" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-16"><a href="#cb15-16" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> a daily mean over a box <span class="pp">|</span> <span class="in">`[BoxMean(lat=(25, 34), lon=(70, 76)), Mean(Every(days=1))]`</span> <span class="pp">|</span></span>
+<span id="cb15-17"><a href="#cb15-17" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> the mean daily maximum of each month <span class="pp">|</span> <span class="in">`[Max(Every(days=1)), Mean(Monthly())]`</span> <span class="pp">|</span></span>
+<span id="cb15-18"><a href="#cb15-18" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> the hottest day of each month <span class="pp">|</span> <span class="in">`[Mean(Every(days=1)), Max(Monthly())]`</span> <span class="pp">|</span></span>
+<span id="cb15-19"><a href="#cb15-19" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> the heaviest 3-hour rain of each month <span class="pp">|</span> <span class="in">`[Mean(Every(hours=3)), Max(Monthly())]`</span> <span class="pp">|</span></span>
+<span id="cb15-20"><a href="#cb15-20" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> a tracker on 3-hourly means at 300 hPa <span class="pp">|</span> <span class="in">`[PressureLevels([30000]), Mean(Every(hours=3)), MyTracker(Monthly())]`</span> <span class="pp">|</span></span>
+<span id="cb15-21"><a href="#cb15-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-22"><a href="#cb15-22" aria-hidden="true" tabindex="-1"></a>All the recipes use these imports, and a <span class="in">`model`</span> made by <span class="in">`build_column_model`</span> or</span>
+<span id="cb15-23"><a href="#cb15-23" aria-hidden="true" tabindex="-1"></a><span class="in">`build_gcm`</span>:</span>
+<span id="cb15-24"><a href="#cb15-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-25"><a href="#cb15-25" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-26"><a href="#cb15-26" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> datetime, timedelta</span>
+<span id="cb15-27"><a href="#cb15-27" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> climt.io <span class="im">import</span> (BoxMean, Checkpoint, Derived, Every, GlobalMean, HostStep, Max, Mean, Min,</span>
+<span id="cb15-28"><a href="#cb15-28" aria-hidden="true" tabindex="-1"></a>                      Monthly, Output, OutputPlan, PressureLevels, Sample, Transform,</span>
+<span id="cb15-29"><a href="#cb15-29" aria-hidden="true" tabindex="-1"></a>                      ZonalMean, ArraySpec, open_run)</span>
+<span id="cb15-30"><a href="#cb15-30" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-31"><a href="#cb15-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-32"><a href="#cb15-32" aria-hidden="true" tabindex="-1"></a><span class="fu">## Daily means on pressure levels</span></span>
+<span id="cb15-33"><a href="#cb15-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-34"><a href="#cb15-34" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-35"><a href="#cb15-35" aria-hidden="true" tabindex="-1"></a>levels <span class="op">=</span> PressureLevels([<span class="dv">100000</span>, <span class="dv">92500</span>, <span class="dv">85000</span>, <span class="dv">70000</span>, <span class="dv">50000</span>,</span>
+<span id="cb15-36"><a href="#cb15-36" aria-hidden="true" tabindex="-1"></a>                         <span class="dv">30000</span>, <span class="dv">25000</span>, <span class="dv">20000</span>, <span class="dv">10000</span>, <span class="dv">5000</span>])      <span class="co"># Pa</span></span>
+<span id="cb15-37"><a href="#cb15-37" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-38"><a href="#cb15-38" aria-hidden="true" tabindex="-1"></a>daily <span class="op">=</span> Output(<span class="st">"daily"</span>, [<span class="st">"air_temperature"</span>, <span class="st">"eastward_wind"</span>, <span class="st">"northward_wind"</span>,</span>
+<span id="cb15-39"><a href="#cb15-39" aria-hidden="true" tabindex="-1"></a>                         <span class="st">"specific_humidity"</span>],</span>
+<span id="cb15-40"><a href="#cb15-40" aria-hidden="true" tabindex="-1"></a>               [levels, Mean(Every(days<span class="op">=</span><span class="dv">1</span>))])</span>
+<span id="cb15-41"><a href="#cb15-41" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-42"><a href="#cb15-42" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-43"><a href="#cb15-43" aria-hidden="true" tabindex="-1"></a>The result has the dimensions <span class="in">`time, plev, lat, lon`</span>. Where a level is below the</span>
+<span id="cb15-44"><a href="#cb15-44" aria-hidden="true" tabindex="-1"></a>lowest model level, that step is left out of the mean. <span class="in">`n_valid_air_temperature`</span></span>
+<span id="cb15-45"><a href="#cb15-45" aria-hidden="true" tabindex="-1"></a>(one for each field) says how many steps went into each value, so you can mask</span>
+<span id="cb15-46"><a href="#cb15-46" aria-hidden="true" tabindex="-1"></a>points that were above ground for only part of the day.</span>
+<span id="cb15-47"><a href="#cb15-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-48"><a href="#cb15-48" aria-hidden="true" tabindex="-1"></a><span class="fu">## A climate run</span></span>
+<span id="cb15-49"><a href="#cb15-49" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-50"><a href="#cb15-50" aria-hidden="true" tabindex="-1"></a>One plan holds everything the run writes. Each output has its own fields and its</span>
+<span id="cb15-51"><a href="#cb15-51" aria-hidden="true" tabindex="-1"></a>own timing, and <span class="in">`Checkpoint`</span> with <span class="in">`resume="latest"`</span> lets you repeat the same script</span>
+<span id="cb15-52"><a href="#cb15-52" aria-hidden="true" tabindex="-1"></a>to continue the run.</span>
+<span id="cb15-53"><a href="#cb15-53" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-54"><a href="#cb15-54" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-55"><a href="#cb15-55" aria-hidden="true" tabindex="-1"></a>winds <span class="op">=</span> [<span class="st">"eastward_wind"</span>, <span class="st">"northward_wind"</span>]</span>
+<span id="cb15-56"><a href="#cb15-56" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-57"><a href="#cb15-57" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> climate_plan(path):</span>
+<span id="cb15-58"><a href="#cb15-58" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> OutputPlan(path, [</span>
+<span id="cb15-59"><a href="#cb15-59" aria-hidden="true" tabindex="-1"></a>        Output(<span class="st">"monthly"</span>, [<span class="st">"surface_temperature"</span>, <span class="st">"convective_precipitation_rate"</span>],</span>
+<span id="cb15-60"><a href="#cb15-60" aria-hidden="true" tabindex="-1"></a>               [Mean(Monthly())]),</span>
+<span id="cb15-61"><a href="#cb15-61" aria-hidden="true" tabindex="-1"></a>        Output(<span class="st">"monthly_plev"</span>, winds <span class="op">+</span> [<span class="st">"air_temperature"</span>], [levels, Mean(Monthly())]),</span>
+<span id="cb15-62"><a href="#cb15-62" aria-hidden="true" tabindex="-1"></a>        Output(<span class="st">"zonal"</span>, winds <span class="op">+</span> [<span class="st">"air_temperature"</span>, <span class="st">"air_pressure"</span>, <span class="st">"latitude"</span>],</span>
+<span id="cb15-63"><a href="#cb15-63" aria-hidden="true" tabindex="-1"></a>               [ZonalMean(), Mean(Monthly())]),</span>
+<span id="cb15-64"><a href="#cb15-64" aria-hidden="true" tabindex="-1"></a>        Output(<span class="st">"global"</span>, [<span class="st">"surface_temperature"</span>], [GlobalMean(), Mean(Every(days<span class="op">=</span><span class="dv">1</span>))]),</span>
+<span id="cb15-65"><a href="#cb15-65" aria-hidden="true" tabindex="-1"></a>        Output(<span class="st">"snapshots"</span>, [<span class="st">"surface_air_pressure"</span>], [Sample(Every(hours<span class="op">=</span><span class="dv">6</span>))]),</span>
+<span id="cb15-66"><a href="#cb15-66" aria-hidden="true" tabindex="-1"></a>        Checkpoint(Every(days<span class="op">=</span><span class="dv">30</span>)),</span>
+<span id="cb15-67"><a href="#cb15-67" aria-hidden="true" tabindex="-1"></a>    ], resume<span class="op">=</span><span class="st">"latest"</span>)</span>
+<span id="cb15-68"><a href="#cb15-68" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-69"><a href="#cb15-69" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-70"><a href="#cb15-70" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-71"><a href="#cb15-71" aria-hidden="true" tabindex="-1"></a>plan <span class="op">=</span> climate_plan(<span class="st">"runs/control"</span>)</span>
+<span id="cb15-72"><a href="#cb15-72" aria-hidden="true" tabindex="-1"></a>model.run_until(datetime(<span class="dv">2010</span>, <span class="dv">1</span>, <span class="dv">1</span>), outputs<span class="op">=</span>plan)</span>
+<span id="cb15-73"><a href="#cb15-73" aria-hidden="true" tabindex="-1"></a>plan.close()</span>
+<span id="cb15-74"><a href="#cb15-74" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-75"><a href="#cb15-75" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-76"><a href="#cb15-76" aria-hidden="true" tabindex="-1"></a><span class="fu">## Extremes</span></span>
+<span id="cb15-77"><a href="#cb15-77" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-78"><a href="#cb15-78" aria-hidden="true" tabindex="-1"></a>The order of the two time steps says which extreme you mean.</span>
+<span id="cb15-79"><a href="#cb15-79" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-80"><a href="#cb15-80" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-81"><a href="#cb15-81" aria-hidden="true" tabindex="-1"></a>extremes <span class="op">=</span> [</span>
+<span id="cb15-82"><a href="#cb15-82" aria-hidden="true" tabindex="-1"></a>    <span class="co"># mean over the month of each day's highest and lowest temperature</span></span>
+<span id="cb15-83"><a href="#cb15-83" aria-hidden="true" tabindex="-1"></a>    Output(<span class="st">"mean_daily_max"</span>, [<span class="st">"surface_temperature"</span>], [Max(Every(days<span class="op">=</span><span class="dv">1</span>)), Mean(Monthly())]),</span>
+<span id="cb15-84"><a href="#cb15-84" aria-hidden="true" tabindex="-1"></a>    Output(<span class="st">"mean_daily_min"</span>, [<span class="st">"surface_temperature"</span>], [Min(Every(days<span class="op">=</span><span class="dv">1</span>)), Mean(Monthly())]),</span>
+<span id="cb15-85"><a href="#cb15-85" aria-hidden="true" tabindex="-1"></a>    <span class="co"># the hottest day: the highest daily mean of the month</span></span>
+<span id="cb15-86"><a href="#cb15-86" aria-hidden="true" tabindex="-1"></a>    Output(<span class="st">"hottest_day"</span>, [<span class="st">"surface_temperature"</span>], [Mean(Every(days<span class="op">=</span><span class="dv">1</span>)), Max(Monthly())]),</span>
+<span id="cb15-87"><a href="#cb15-87" aria-hidden="true" tabindex="-1"></a>    <span class="co"># the heaviest rain over any 3 hours that start at 00:00, 03:00, ...</span></span>
+<span id="cb15-88"><a href="#cb15-88" aria-hidden="true" tabindex="-1"></a>    Output(<span class="st">"rx3hour"</span>, [<span class="st">"convective_precipitation_rate"</span>],</span>
+<span id="cb15-89"><a href="#cb15-89" aria-hidden="true" tabindex="-1"></a>           [Mean(Every(hours<span class="op">=</span><span class="dv">3</span>)), Max(Monthly())]),</span>
+<span id="cb15-90"><a href="#cb15-90" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb15-91"><a href="#cb15-91" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-92"><a href="#cb15-92" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-93"><a href="#cb15-93" aria-hidden="true" tabindex="-1"></a><span class="fu">## A quantity the model does not hold</span></span>
+<span id="cb15-94"><a href="#cb15-94" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-95"><a href="#cb15-95" aria-hidden="true" tabindex="-1"></a>A <span class="in">`Derived`</span> field is computed from model fields at every step, before the output's</span>
+<span id="cb15-96"><a href="#cb15-96" aria-hidden="true" tabindex="-1"></a>own steps. Its function takes <span class="in">`xp`</span> (numpy or <span class="in">`jax.numpy`</span>), so it runs on both backends.</span>
+<span id="cb15-97"><a href="#cb15-97" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-98"><a href="#cb15-98" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-99"><a href="#cb15-99" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> wind_speed(xp, eastward_wind, northward_wind):</span>
+<span id="cb15-100"><a href="#cb15-100" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> xp.hypot(eastward_wind, northward_wind)</span>
+<span id="cb15-101"><a href="#cb15-101" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-102"><a href="#cb15-102" aria-hidden="true" tabindex="-1"></a>speed <span class="op">=</span> Derived(<span class="st">"wind_speed"</span>, <span class="st">"m s^-1"</span>, (<span class="st">"mid_levels"</span>, <span class="st">"lat"</span>, <span class="st">"lon"</span>), winds, wind_speed)</span>
+<span id="cb15-103"><a href="#cb15-103" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-104"><a href="#cb15-104" aria-hidden="true" tabindex="-1"></a>jet <span class="op">=</span> Output(<span class="st">"jet"</span>, [speed], [PressureLevels([<span class="dv">20000</span>]), Mean(Every(days<span class="op">=</span><span class="dv">1</span>)), Max(Monthly())])</span>
+<span id="cb15-105"><a href="#cb15-105" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-106"><a href="#cb15-106" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-107"><a href="#cb15-107" aria-hidden="true" tabindex="-1"></a><span class="fu">## Eddy fluxes</span></span>
+<span id="cb15-108"><a href="#cb15-108" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-109"><a href="#cb15-109" aria-hidden="true" tabindex="-1"></a>The transient eddy heat flux is the mean of *vT* minus the product of the means.</span>
+<span id="cb15-110"><a href="#cb15-110" aria-hidden="true" tabindex="-1"></a>Write the three means together and subtract afterwards:</span>
+<span id="cb15-111"><a href="#cb15-111" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-112"><a href="#cb15-112" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-113"><a href="#cb15-113" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> v_times_t(xp, northward_wind, air_temperature):</span>
+<span id="cb15-114"><a href="#cb15-114" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> northward_wind <span class="op">*</span> air_temperature</span>
+<span id="cb15-115"><a href="#cb15-115" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-116"><a href="#cb15-116" aria-hidden="true" tabindex="-1"></a>vt <span class="op">=</span> Derived(<span class="st">"product_of_northward_wind_and_air_temperature"</span>, <span class="st">"K m s^-1"</span>,</span>
+<span id="cb15-117"><a href="#cb15-117" aria-hidden="true" tabindex="-1"></a>             (<span class="st">"mid_levels"</span>, <span class="st">"lat"</span>, <span class="st">"lon"</span>),</span>
+<span id="cb15-118"><a href="#cb15-118" aria-hidden="true" tabindex="-1"></a>             [<span class="st">"northward_wind"</span>, <span class="st">"air_temperature"</span>], v_times_t)</span>
+<span id="cb15-119"><a href="#cb15-119" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-120"><a href="#cb15-120" aria-hidden="true" tabindex="-1"></a>fluxes <span class="op">=</span> Output(<span class="st">"fluxes"</span>, [<span class="st">"northward_wind"</span>, <span class="st">"air_temperature"</span>, vt],</span>
+<span id="cb15-121"><a href="#cb15-121" aria-hidden="true" tabindex="-1"></a>                [PressureLevels([<span class="dv">85000</span>]), Mean(Monthly())])</span>
+<span id="cb15-122"><a href="#cb15-122" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-123"><a href="#cb15-123" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-124"><a href="#cb15-124" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-125"><a href="#cb15-125" aria-hidden="true" tabindex="-1"></a>f <span class="op">=</span> open_run(<span class="st">"runs/eddies"</span>)[<span class="st">"fluxes"</span>]</span>
+<span id="cb15-126"><a href="#cb15-126" aria-hidden="true" tabindex="-1"></a>eddy_heat_flux <span class="op">=</span> (f[<span class="st">"product_of_northward_wind_and_air_temperature"</span>]</span>
+<span id="cb15-127"><a href="#cb15-127" aria-hidden="true" tabindex="-1"></a>                  <span class="op">-</span> f[<span class="st">"northward_wind"</span>] <span class="op">*</span> f[<span class="st">"air_temperature"</span>])      <span class="co"># K m s^-1</span></span>
+<span id="cb15-128"><a href="#cb15-128" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-129"><a href="#cb15-129" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-130"><a href="#cb15-130" aria-hidden="true" tabindex="-1"></a><span class="in">`eddy_heat_flux.mean("lon")`</span> is its zonal mean.</span>
+<span id="cb15-131"><a href="#cb15-131" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-132"><a href="#cb15-132" aria-hidden="true" tabindex="-1"></a><span class="fu">## Every step at one place</span></span>
+<span id="cb15-133"><a href="#cb15-133" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-134"><a href="#cb15-134" aria-hidden="true" tabindex="-1"></a>A station record needs one column of the grid, not all of it. This step of your own</span>
+<span id="cb15-135"><a href="#cb15-135" aria-hidden="true" tabindex="-1"></a>keeps one grid point:</span>
+<span id="cb15-136"><a href="#cb15-136" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-137"><a href="#cb15-137" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-138"><a href="#cb15-138" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Station(Transform):</span>
+<span id="cb15-139"><a href="#cb15-139" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""The column at grid indices (j, i)."""</span></span>
+<span id="cb15-140"><a href="#cb15-140" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-141"><a href="#cb15-141" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, j, i):</span>
+<span id="cb15-142"><a href="#cb15-142" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.j, <span class="va">self</span>.i <span class="op">=</span> j, i</span>
+<span id="cb15-143"><a href="#cb15-143" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-144"><a href="#cb15-144" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> spec(<span class="va">self</span>, spec):                   <span class="co"># lat and lon, the last two axes, go</span></span>
+<span id="cb15-145"><a href="#cb15-145" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> ArraySpec(spec.units, spec.dims[:<span class="op">-</span><span class="dv">2</span>], spec.shape[:<span class="op">-</span><span class="dv">2</span>])</span>
+<span id="cb15-146"><a href="#cb15-146" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-147"><a href="#cb15-147" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="bu">apply</span>(<span class="va">self</span>, field, xp):</span>
+<span id="cb15-148"><a href="#cb15-148" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> field[..., <span class="va">self</span>.j, <span class="va">self</span>.i]</span>
+<span id="cb15-149"><a href="#cb15-149" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-150"><a href="#cb15-150" aria-hidden="true" tabindex="-1"></a>station <span class="op">=</span> Output(<span class="st">"station"</span>, [<span class="st">"air_temperature"</span>, <span class="st">"air_pressure"</span>, <span class="st">"surface_temperature"</span>],</span>
+<span id="cb15-151"><a href="#cb15-151" aria-hidden="true" tabindex="-1"></a>                 [Station(<span class="dv">0</span>, <span class="dv">0</span>), Sample(Every(minutes<span class="op">=</span><span class="dv">30</span>))])</span>
+<span id="cb15-152"><a href="#cb15-152" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-153"><a href="#cb15-153" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-154"><a href="#cb15-154" aria-hidden="true" tabindex="-1"></a>Use the model's time step as the period to keep every step.</span>
+<span id="cb15-155"><a href="#cb15-155" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-156"><a href="#cb15-156" aria-hidden="true" tabindex="-1"></a><span class="fu">## Tracking wave packets</span></span>
+<span id="cb15-157"><a href="#cb15-157" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-158"><a href="#cb15-158" aria-hidden="true" tabindex="-1"></a>A tracker is Python code that runs on the host, so it is a <span class="in">`HostStep`</span> and comes last.</span>
+<span id="cb15-159"><a href="#cb15-159" aria-hidden="true" tabindex="-1"></a>It receives what the step before it passes on: here one map of *v* every 3 hours. This</span>
+<span id="cb15-160"><a href="#cb15-160" aria-hidden="true" tabindex="-1"></a>one uses waper, which finds the features of each map in <span class="in">`update`</span>, and at the end of the</span>
+<span id="cb15-161"><a href="#cb15-161" aria-hidden="true" tabindex="-1"></a>month links them into tracks in <span class="in">`emit`</span>:</span>
+<span id="cb15-162"><a href="#cb15-162" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-163"><a href="#cb15-163" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-164"><a href="#cb15-164" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> xarray <span class="im">as</span> xr</span>
+<span id="cb15-165"><a href="#cb15-165" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> waper.interface.api <span class="im">import</span> WaperConfig, _identify_rwps</span>
+<span id="cb15-166"><a href="#cb15-166" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> waper.tracking.feature_tracks <span class="im">import</span> (extract_features, feature_tracks_to_dataframe,</span>
+<span id="cb15-167"><a href="#cb15-167" aria-hidden="true" tabindex="-1"></a>                                           track_features)</span>
 <span id="cb15-168"><a href="#cb15-168" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-169"><a href="#cb15-169" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> RWPTracker(HostStep):</span>
-<span id="cb15-170"><a href="#cb15-170" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Crest and trough tracks of v on one pressure level; one table each period."""</span></span>
-<span id="cb15-171"><a href="#cb15-171" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-172"><a href="#cb15-172" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, period, config, amplitude_threshold<span class="op">=</span><span class="fl">10.0</span>):</span>
-<span id="cb15-173"><a href="#cb15-173" aria-hidden="true" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">__init__</span>(period)</span>
-<span id="cb15-174"><a href="#cb15-174" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.config <span class="op">=</span> config</span>
-<span id="cb15-175"><a href="#cb15-175" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.amplitude_threshold <span class="op">=</span> amplitude_threshold</span>
-<span id="cb15-176"><a href="#cb15-176" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-177"><a href="#cb15-177" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> init(<span class="va">self</span>, specs):</span>
-<span id="cb15-178"><a href="#cb15-178" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> {<span class="st">"features"</span>: [], <span class="st">"times"</span>: []}</span>
-<span id="cb15-179"><a href="#cb15-179" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-180"><a href="#cb15-180" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> update(<span class="va">self</span>, carry, fields, time):</span>
-<span id="cb15-181"><a href="#cb15-181" aria-hidden="true" tabindex="-1"></a>        v <span class="op">=</span> xr.DataArray(fields[<span class="st">"northward_wind"</span>][<span class="dv">0</span>],       <span class="co"># (plev, lat, lon) -&gt; (lat, lon)</span></span>
-<span id="cb15-182"><a href="#cb15-182" aria-hidden="true" tabindex="-1"></a>                         dims<span class="op">=</span>(<span class="st">"latitude"</span>, <span class="st">"longitude"</span>), name<span class="op">=</span><span class="st">"v"</span>, coords<span class="op">=</span>{</span>
-<span id="cb15-183"><a href="#cb15-183" aria-hidden="true" tabindex="-1"></a>                             <span class="st">"latitude"</span>: fields[<span class="st">"latitude"</span>][:, <span class="dv">0</span>],</span>
-<span id="cb15-184"><a href="#cb15-184" aria-hidden="true" tabindex="-1"></a>                             <span class="st">"longitude"</span>: fields[<span class="st">"longitude"</span>][<span class="dv">0</span>, :]})</span>
-<span id="cb15-185"><a href="#cb15-185" aria-hidden="true" tabindex="-1"></a>        found <span class="op">=</span> _identify_rwps(v, <span class="va">self</span>.config)</span>
-<span id="cb15-186"><a href="#cb15-186" aria-hidden="true" tabindex="-1"></a>        carry[<span class="st">"features"</span>].append(extract_features(</span>
-<span id="cb15-187"><a href="#cb15-187" aria-hidden="true" tabindex="-1"></a>            found, <span class="bu">len</span>(carry[<span class="st">"times"</span>]), <span class="st">"v"</span>, <span class="va">self</span>.config.clip_value, <span class="va">self</span>.amplitude_threshold))</span>
-<span id="cb15-188"><a href="#cb15-188" aria-hidden="true" tabindex="-1"></a>        carry[<span class="st">"times"</span>].append(time)</span>
-<span id="cb15-189"><a href="#cb15-189" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> carry</span>
-<span id="cb15-190"><a href="#cb15-190" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-191"><a href="#cb15-191" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> emit(<span class="va">self</span>, carry, time):</span>
-<span id="cb15-192"><a href="#cb15-192" aria-hidden="true" tabindex="-1"></a>        tracks <span class="op">=</span> track_features(carry[<span class="st">"features"</span>], lat_bounds<span class="op">=</span>(<span class="fl">20.0</span>, <span class="fl">80.0</span>))</span>
-<span id="cb15-193"><a href="#cb15-193" aria-hidden="true" tabindex="-1"></a>        table <span class="op">=</span> feature_tracks_to_dataframe(tracks)</span>
-<span id="cb15-194"><a href="#cb15-194" aria-hidden="true" tabindex="-1"></a>        table[<span class="st">"time"</span>] <span class="op">=</span> [carry[<span class="st">"times"</span>][i] <span class="cf">for</span> i <span class="kw">in</span> table[<span class="st">"time"</span>]]</span>
-<span id="cb15-195"><a href="#cb15-195" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> table, <span class="va">self</span>.init(<span class="va">None</span>)</span>
-<span id="cb15-196"><a href="#cb15-196" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-169"><a href="#cb15-169" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-170"><a href="#cb15-170" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> RWPTracker(HostStep):</span>
+<span id="cb15-171"><a href="#cb15-171" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Crest and trough tracks of v on one pressure level; one table each period."""</span></span>
+<span id="cb15-172"><a href="#cb15-172" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-173"><a href="#cb15-173" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, period, config, amplitude_threshold<span class="op">=</span><span class="fl">10.0</span>):</span>
+<span id="cb15-174"><a href="#cb15-174" aria-hidden="true" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">__init__</span>(period)</span>
+<span id="cb15-175"><a href="#cb15-175" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.config <span class="op">=</span> config</span>
+<span id="cb15-176"><a href="#cb15-176" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.amplitude_threshold <span class="op">=</span> amplitude_threshold</span>
+<span id="cb15-177"><a href="#cb15-177" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-178"><a href="#cb15-178" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> init(<span class="va">self</span>, specs):</span>
+<span id="cb15-179"><a href="#cb15-179" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> {<span class="st">"features"</span>: [], <span class="st">"times"</span>: []}</span>
+<span id="cb15-180"><a href="#cb15-180" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-181"><a href="#cb15-181" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> update(<span class="va">self</span>, carry, fields, time):</span>
+<span id="cb15-182"><a href="#cb15-182" aria-hidden="true" tabindex="-1"></a>        v <span class="op">=</span> xr.DataArray(fields[<span class="st">"northward_wind"</span>][<span class="dv">0</span>],       <span class="co"># (plev, lat, lon) -&gt; (lat, lon)</span></span>
+<span id="cb15-183"><a href="#cb15-183" aria-hidden="true" tabindex="-1"></a>                         dims<span class="op">=</span>(<span class="st">"latitude"</span>, <span class="st">"longitude"</span>), name<span class="op">=</span><span class="st">"v"</span>, coords<span class="op">=</span>{</span>
+<span id="cb15-184"><a href="#cb15-184" aria-hidden="true" tabindex="-1"></a>                             <span class="st">"latitude"</span>: fields[<span class="st">"latitude"</span>][:, <span class="dv">0</span>],</span>
+<span id="cb15-185"><a href="#cb15-185" aria-hidden="true" tabindex="-1"></a>                             <span class="st">"longitude"</span>: fields[<span class="st">"longitude"</span>][<span class="dv">0</span>, :]})</span>
+<span id="cb15-186"><a href="#cb15-186" aria-hidden="true" tabindex="-1"></a>        found <span class="op">=</span> _identify_rwps(v, <span class="va">self</span>.config)</span>
+<span id="cb15-187"><a href="#cb15-187" aria-hidden="true" tabindex="-1"></a>        carry[<span class="st">"features"</span>].append(extract_features(</span>
+<span id="cb15-188"><a href="#cb15-188" aria-hidden="true" tabindex="-1"></a>            found, <span class="bu">len</span>(carry[<span class="st">"times"</span>]), <span class="st">"v"</span>, <span class="va">self</span>.config.clip_value, <span class="va">self</span>.amplitude_threshold))</span>
+<span id="cb15-189"><a href="#cb15-189" aria-hidden="true" tabindex="-1"></a>        carry[<span class="st">"times"</span>].append(time)</span>
+<span id="cb15-190"><a href="#cb15-190" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> carry</span>
+<span id="cb15-191"><a href="#cb15-191" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-192"><a href="#cb15-192" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> emit(<span class="va">self</span>, carry, time):</span>
+<span id="cb15-193"><a href="#cb15-193" aria-hidden="true" tabindex="-1"></a>        tracks <span class="op">=</span> track_features(carry[<span class="st">"features"</span>], lat_bounds<span class="op">=</span>(<span class="fl">20.0</span>, <span class="fl">80.0</span>))</span>
+<span id="cb15-194"><a href="#cb15-194" aria-hidden="true" tabindex="-1"></a>        table <span class="op">=</span> feature_tracks_to_dataframe(tracks)</span>
+<span id="cb15-195"><a href="#cb15-195" aria-hidden="true" tabindex="-1"></a>        table[<span class="st">"time"</span>] <span class="op">=</span> [carry[<span class="st">"times"</span>][i] <span class="cf">for</span> i <span class="kw">in</span> table[<span class="st">"time"</span>]]</span>
+<span id="cb15-196"><a href="#cb15-196" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> table, <span class="va">self</span>.init(<span class="va">None</span>)</span>
 <span id="cb15-197"><a href="#cb15-197" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-198"><a href="#cb15-198" aria-hidden="true" tabindex="-1"></a>config <span class="op">=</span> WaperConfig(debug<span class="op">=</span><span class="va">False</span>, scalar_name<span class="op">=</span><span class="st">"v"</span>, latitude_label<span class="op">=</span><span class="st">"latitude"</span>,</span>
-<span id="cb15-199"><a href="#cb15-199" aria-hidden="true" tabindex="-1"></a>                     longitude_label<span class="op">=</span><span class="st">"longitude"</span>, time_label<span class="op">=</span><span class="st">"time"</span>, clip_value<span class="op">=</span><span class="dv">2</span>,</span>
-<span id="cb15-200"><a href="#cb15-200" aria-hidden="true" tabindex="-1"></a>                     extrema_threshold<span class="op">=</span><span class="dv">10</span>, max_latitude<span class="op">=</span><span class="dv">80</span>, min_latitude<span class="op">=</span><span class="dv">20</span>,</span>
-<span id="cb15-201"><a href="#cb15-201" aria-hidden="true" tabindex="-1"></a>                     node_pruning_threshold<span class="op">=</span><span class="dv">20</span>, edge_pruning_threshold<span class="op">=</span><span class="fl">0.02</span>,</span>
-<span id="cb15-202"><a href="#cb15-202" aria-hidden="true" tabindex="-1"></a>                     max_edge_weight<span class="op">=</span><span class="dv">1</span>)</span>
-<span id="cb15-203"><a href="#cb15-203" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-198"><a href="#cb15-198" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-199"><a href="#cb15-199" aria-hidden="true" tabindex="-1"></a>config <span class="op">=</span> WaperConfig(debug<span class="op">=</span><span class="va">False</span>, scalar_name<span class="op">=</span><span class="st">"v"</span>, latitude_label<span class="op">=</span><span class="st">"latitude"</span>,</span>
+<span id="cb15-200"><a href="#cb15-200" aria-hidden="true" tabindex="-1"></a>                     longitude_label<span class="op">=</span><span class="st">"longitude"</span>, time_label<span class="op">=</span><span class="st">"time"</span>, clip_value<span class="op">=</span><span class="dv">2</span>,</span>
+<span id="cb15-201"><a href="#cb15-201" aria-hidden="true" tabindex="-1"></a>                     extrema_threshold<span class="op">=</span><span class="dv">10</span>, max_latitude<span class="op">=</span><span class="dv">80</span>, min_latitude<span class="op">=</span><span class="dv">20</span>,</span>
+<span id="cb15-202"><a href="#cb15-202" aria-hidden="true" tabindex="-1"></a>                     node_pruning_threshold<span class="op">=</span><span class="dv">20</span>, edge_pruning_threshold<span class="op">=</span><span class="fl">0.02</span>,</span>
+<span id="cb15-203"><a href="#cb15-203" aria-hidden="true" tabindex="-1"></a>                     max_edge_weight<span class="op">=</span><span class="dv">1</span>)</span>
 <span id="cb15-204"><a href="#cb15-204" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-205"><a href="#cb15-205" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> rwp(hours, hpa):</span>
-<span id="cb15-206"><a href="#cb15-206" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Output(<span class="ss">f"rwp_</span><span class="sc">{</span>hours<span class="sc">}</span><span class="ss">h_</span><span class="sc">{</span>hpa<span class="sc">}</span><span class="ss">"</span>, [<span class="st">"northward_wind"</span>, <span class="st">"latitude"</span>, <span class="st">"longitude"</span>],</span>
-<span id="cb15-207"><a href="#cb15-207" aria-hidden="true" tabindex="-1"></a>                  [PressureLevels([hpa <span class="op">*</span> <span class="dv">100</span>]), Mean(Every(hours<span class="op">=</span>hours)),</span>
-<span id="cb15-208"><a href="#cb15-208" aria-hidden="true" tabindex="-1"></a>                   RWPTracker(Monthly(), config)])</span>
-<span id="cb15-209"><a href="#cb15-209" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb15-210"><a href="#cb15-210" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-211"><a href="#cb15-211" aria-hidden="true" tabindex="-1"></a>To see how the tracks depend on the averaging and on the level, ask for several:</span>
-<span id="cb15-212"><a href="#cb15-212" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-213"><a href="#cb15-213" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb15-214"><a href="#cb15-214" aria-hidden="true" tabindex="-1"></a>trackers <span class="op">=</span> [rwp(hours, hpa) <span class="cf">for</span> hours <span class="kw">in</span> (<span class="dv">3</span>, <span class="dv">6</span>, <span class="dv">24</span>) <span class="cf">for</span> hpa <span class="kw">in</span> (<span class="dv">250</span>, <span class="dv">300</span>)]</span>
-<span id="cb15-215"><a href="#cb15-215" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb15-216"><a href="#cb15-216" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-217"><a href="#cb15-217" aria-hidden="true" tabindex="-1"></a>Each one is a <span class="in">`pandas.DataFrame`</span>, <span class="in">`open_run(path)["rwp_3h_300"]`</span>. The winds are not</span>
-<span id="cb15-218"><a href="#cb15-218" aria-hidden="true" tabindex="-1"></a>stored. Tracks that cross the end of a month are split there, because each month is</span>
-<span id="cb15-219"><a href="#cb15-219" aria-hidden="true" tabindex="-1"></a>linked on its own.</span>
-<span id="cb15-220"><a href="#cb15-220" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-221"><a href="#cb15-221" aria-hidden="true" tabindex="-1"></a><span class="fu">## Reading the output</span></span>
-<span id="cb15-222"><a href="#cb15-222" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-223"><a href="#cb15-223" aria-hidden="true" tabindex="-1"></a><span class="in">`open_run`</span> gives a dictionary: an <span class="in">`xarray.Dataset`</span> for each gridded output, a</span>
-<span id="cb15-224"><a href="#cb15-224" aria-hidden="true" tabindex="-1"></a><span class="in">`pandas.DataFrame`</span> for each table. It also works while the run is going on.</span>
-<span id="cb15-225"><a href="#cb15-225" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-226"><a href="#cb15-226" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb15-227"><a href="#cb15-227" aria-hidden="true" tabindex="-1"></a>run <span class="op">=</span> open_run(<span class="st">"runs/control"</span>)</span>
-<span id="cb15-228"><a href="#cb15-228" aria-hidden="true" tabindex="-1"></a>run[<span class="st">"global"</span>][<span class="st">"surface_temperature"</span>].plot()</span>
-<span id="cb15-229"><a href="#cb15-229" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-230"><a href="#cb15-230" aria-hidden="true" tabindex="-1"></a>zonal <span class="op">=</span> run[<span class="st">"zonal"</span>].isel(time<span class="op">=</span><span class="dv">0</span>)</span>
-<span id="cb15-231"><a href="#cb15-231" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb15-232"><a href="#cb15-232" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-233"><a href="#cb15-233" aria-hidden="true" tabindex="-1"></a>The <span class="in">`zonal`</span> recipe also averages <span class="in">`air_pressure`</span> and <span class="in">`latitude`</span>, so it can be plotted</span>
-<span id="cb15-234"><a href="#cb15-234" aria-hidden="true" tabindex="-1"></a>against its own pressure, on a log axis:</span>
-<span id="cb15-235"><a href="#cb15-235" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-236"><a href="#cb15-236" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb15-237"><a href="#cb15-237" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> matplotlib.pyplot <span class="im">as</span> plt</span>
-<span id="cb15-238"><a href="#cb15-238" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-239"><a href="#cb15-239" aria-hidden="true" tabindex="-1"></a>fig, ax <span class="op">=</span> plt.subplots()</span>
-<span id="cb15-240"><a href="#cb15-240" aria-hidden="true" tabindex="-1"></a>lat <span class="op">=</span> zonal[<span class="st">"latitude"</span>].broadcast_like(zonal[<span class="st">"eastward_wind"</span>])</span>
-<span id="cb15-241"><a href="#cb15-241" aria-hidden="true" tabindex="-1"></a>mesh <span class="op">=</span> ax.contourf(lat, zonal[<span class="st">"air_pressure"</span>] <span class="op">/</span> <span class="dv">100</span>, zonal[<span class="st">"eastward_wind"</span>], <span class="dv">20</span>)</span>
-<span id="cb15-242"><a href="#cb15-242" aria-hidden="true" tabindex="-1"></a>ax.set_yscale(<span class="st">"log"</span>)</span>
-<span id="cb15-243"><a href="#cb15-243" aria-hidden="true" tabindex="-1"></a>ax.invert_yaxis()</span>
-<span id="cb15-244"><a href="#cb15-244" aria-hidden="true" tabindex="-1"></a>ax.set_xlabel(<span class="st">"latitude"</span>)</span>
-<span id="cb15-245"><a href="#cb15-245" aria-hidden="true" tabindex="-1"></a>ax.set_ylabel(<span class="st">"pressure (hPa)"</span>)</span>
-<span id="cb15-246"><a href="#cb15-246" aria-hidden="true" tabindex="-1"></a>fig.colorbar(mesh, label<span class="op">=</span><span class="st">"m s$^{-1}$"</span>)</span>
-<span id="cb15-247"><a href="#cb15-247" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb15-248"><a href="#cb15-248" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-249"><a href="#cb15-249" aria-hidden="true" tabindex="-1"></a><span class="fu">## A quick look, without files</span></span>
-<span id="cb15-250"><a href="#cb15-250" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-251"><a href="#cb15-251" aria-hidden="true" tabindex="-1"></a>With <span class="in">`None`</span> for the path, the output stays in memory, in <span class="in">`plan.results`</span>: a list of</span>
-<span id="cb15-252"><a href="#cb15-252" aria-hidden="true" tabindex="-1"></a><span class="in">`(time, (start, end), arrays)`</span> for each name.</span>
-<span id="cb15-253"><a href="#cb15-253" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-254"><a href="#cb15-254" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
-<span id="cb15-255"><a href="#cb15-255" aria-hidden="true" tabindex="-1"></a>plan <span class="op">=</span> OutputPlan(<span class="va">None</span>, [Output(<span class="st">"ts"</span>, [<span class="st">"surface_temperature"</span>], [Mean(Every(hours<span class="op">=</span><span class="dv">3</span>))])])</span>
-<span id="cb15-256"><a href="#cb15-256" aria-hidden="true" tabindex="-1"></a>model.run(<span class="dv">48</span>, outputs<span class="op">=</span>plan)</span>
-<span id="cb15-257"><a href="#cb15-257" aria-hidden="true" tabindex="-1"></a>plan.close()</span>
-<span id="cb15-258"><a href="#cb15-258" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-259"><a href="#cb15-259" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> time, bounds, arrays <span class="kw">in</span> plan.results[<span class="st">"ts"</span>]:</span>
-<span id="cb15-260"><a href="#cb15-260" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(time, arrays[<span class="st">"surface_temperature"</span>].mean())</span>
-<span id="cb15-261"><a href="#cb15-261" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb15-205"><a href="#cb15-205" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-206"><a href="#cb15-206" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> rwp(hours, hpa):</span>
+<span id="cb15-207"><a href="#cb15-207" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Output(<span class="ss">f"rwp_</span><span class="sc">{</span>hours<span class="sc">}</span><span class="ss">h_</span><span class="sc">{</span>hpa<span class="sc">}</span><span class="ss">"</span>, [<span class="st">"northward_wind"</span>, <span class="st">"latitude"</span>, <span class="st">"longitude"</span>],</span>
+<span id="cb15-208"><a href="#cb15-208" aria-hidden="true" tabindex="-1"></a>                  [PressureLevels([hpa <span class="op">*</span> <span class="dv">100</span>]), Mean(Every(hours<span class="op">=</span>hours)),</span>
+<span id="cb15-209"><a href="#cb15-209" aria-hidden="true" tabindex="-1"></a>                   RWPTracker(Monthly(), config)])</span>
+<span id="cb15-210"><a href="#cb15-210" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-211"><a href="#cb15-211" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-212"><a href="#cb15-212" aria-hidden="true" tabindex="-1"></a>To see how the tracks depend on the averaging and on the level, ask for several:</span>
+<span id="cb15-213"><a href="#cb15-213" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-214"><a href="#cb15-214" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-215"><a href="#cb15-215" aria-hidden="true" tabindex="-1"></a>trackers <span class="op">=</span> [rwp(hours, hpa) <span class="cf">for</span> hours <span class="kw">in</span> (<span class="dv">3</span>, <span class="dv">6</span>, <span class="dv">24</span>) <span class="cf">for</span> hpa <span class="kw">in</span> (<span class="dv">250</span>, <span class="dv">300</span>)]</span>
+<span id="cb15-216"><a href="#cb15-216" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-217"><a href="#cb15-217" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-218"><a href="#cb15-218" aria-hidden="true" tabindex="-1"></a>Each one is a <span class="in">`pandas.DataFrame`</span>, <span class="in">`open_run(path)["rwp_3h_300"]`</span>. The winds are not</span>
+<span id="cb15-219"><a href="#cb15-219" aria-hidden="true" tabindex="-1"></a>stored. Tracks that cross the end of a month are split there, because each month is</span>
+<span id="cb15-220"><a href="#cb15-220" aria-hidden="true" tabindex="-1"></a>linked on its own.</span>
+<span id="cb15-221"><a href="#cb15-221" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-222"><a href="#cb15-222" aria-hidden="true" tabindex="-1"></a><span class="fu">## Reading the output</span></span>
+<span id="cb15-223"><a href="#cb15-223" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-224"><a href="#cb15-224" aria-hidden="true" tabindex="-1"></a><span class="in">`open_run`</span> gives a dictionary: an <span class="in">`xarray.Dataset`</span> for each gridded output, a</span>
+<span id="cb15-225"><a href="#cb15-225" aria-hidden="true" tabindex="-1"></a><span class="in">`pandas.DataFrame`</span> for each table. It also works while the run is going on.</span>
+<span id="cb15-226"><a href="#cb15-226" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-227"><a href="#cb15-227" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-228"><a href="#cb15-228" aria-hidden="true" tabindex="-1"></a>run <span class="op">=</span> open_run(<span class="st">"runs/control"</span>)</span>
+<span id="cb15-229"><a href="#cb15-229" aria-hidden="true" tabindex="-1"></a>run[<span class="st">"global"</span>][<span class="st">"surface_temperature"</span>].plot()</span>
+<span id="cb15-230"><a href="#cb15-230" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-231"><a href="#cb15-231" aria-hidden="true" tabindex="-1"></a>zonal <span class="op">=</span> run[<span class="st">"zonal"</span>].isel(time<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb15-232"><a href="#cb15-232" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-233"><a href="#cb15-233" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-234"><a href="#cb15-234" aria-hidden="true" tabindex="-1"></a>The <span class="in">`zonal`</span> recipe also averages <span class="in">`air_pressure`</span> and <span class="in">`latitude`</span>, so it can be plotted</span>
+<span id="cb15-235"><a href="#cb15-235" aria-hidden="true" tabindex="-1"></a>against its own pressure, on a log axis:</span>
+<span id="cb15-236"><a href="#cb15-236" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-237"><a href="#cb15-237" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-238"><a href="#cb15-238" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> matplotlib.pyplot <span class="im">as</span> plt</span>
+<span id="cb15-239"><a href="#cb15-239" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-240"><a href="#cb15-240" aria-hidden="true" tabindex="-1"></a>fig, ax <span class="op">=</span> plt.subplots()</span>
+<span id="cb15-241"><a href="#cb15-241" aria-hidden="true" tabindex="-1"></a>lat <span class="op">=</span> zonal[<span class="st">"latitude"</span>].broadcast_like(zonal[<span class="st">"eastward_wind"</span>])</span>
+<span id="cb15-242"><a href="#cb15-242" aria-hidden="true" tabindex="-1"></a>mesh <span class="op">=</span> ax.contourf(lat, zonal[<span class="st">"air_pressure"</span>] <span class="op">/</span> <span class="dv">100</span>, zonal[<span class="st">"eastward_wind"</span>], <span class="dv">20</span>)</span>
+<span id="cb15-243"><a href="#cb15-243" aria-hidden="true" tabindex="-1"></a>ax.set_yscale(<span class="st">"log"</span>)</span>
+<span id="cb15-244"><a href="#cb15-244" aria-hidden="true" tabindex="-1"></a>ax.invert_yaxis()</span>
+<span id="cb15-245"><a href="#cb15-245" aria-hidden="true" tabindex="-1"></a>ax.set_xlabel(<span class="st">"latitude"</span>)</span>
+<span id="cb15-246"><a href="#cb15-246" aria-hidden="true" tabindex="-1"></a>ax.set_ylabel(<span class="st">"pressure (hPa)"</span>)</span>
+<span id="cb15-247"><a href="#cb15-247" aria-hidden="true" tabindex="-1"></a>fig.colorbar(mesh, label<span class="op">=</span><span class="st">"m s$^{-1}$"</span>)</span>
+<span id="cb15-248"><a href="#cb15-248" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb15-249"><a href="#cb15-249" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-250"><a href="#cb15-250" aria-hidden="true" tabindex="-1"></a><span class="fu">## A quick look, without files</span></span>
+<span id="cb15-251"><a href="#cb15-251" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-252"><a href="#cb15-252" aria-hidden="true" tabindex="-1"></a>With <span class="in">`None`</span> for the path, the output stays in memory, in <span class="in">`plan.results`</span>: a list of</span>
+<span id="cb15-253"><a href="#cb15-253" aria-hidden="true" tabindex="-1"></a><span class="in">`(time, (start, end), arrays)`</span> for each name.</span>
+<span id="cb15-254"><a href="#cb15-254" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-255"><a href="#cb15-255" aria-hidden="true" tabindex="-1"></a><span class="in">```python</span></span>
+<span id="cb15-256"><a href="#cb15-256" aria-hidden="true" tabindex="-1"></a>plan <span class="op">=</span> OutputPlan(<span class="va">None</span>, [Output(<span class="st">"ts"</span>, [<span class="st">"surface_temperature"</span>], [Mean(Every(hours<span class="op">=</span><span class="dv">3</span>))])])</span>
+<span id="cb15-257"><a href="#cb15-257" aria-hidden="true" tabindex="-1"></a>model.run(<span class="dv">48</span>, outputs<span class="op">=</span>plan)</span>
+<span id="cb15-258"><a href="#cb15-258" aria-hidden="true" tabindex="-1"></a>plan.close()</span>
+<span id="cb15-259"><a href="#cb15-259" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-260"><a href="#cb15-260" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> time, bounds, arrays <span class="kw">in</span> plan.results[<span class="st">"ts"</span>]:</span>
+<span id="cb15-261"><a href="#cb15-261" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(time, arrays[<span class="st">"surface_temperature"</span>].mean())</span>
+<span id="cb15-262"><a href="#cb15-262" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

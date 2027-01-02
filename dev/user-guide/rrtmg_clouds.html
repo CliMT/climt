@@ -318,6 +318,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/cloud_physics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cloud and rain, in columns and for a model that resolves clouds</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/tiedtke_forbes_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Clouds with ice: ECMWF’s scheme</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/dry_convective_adjustment.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Dry convective adjustment</span></a>
   </div>
@@ -332,6 +344,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <div class="sidebar-item-container"> 
   <a href="../user-guide/stable_boundary_layer.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Stable boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/ysu_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">YSU nonlocal boundary layer</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -622,7 +640,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p><code>abari</code>, <code>bbari</code>, <code>cbari</code>, <code>dbari</code>, <code>ebari</code> and <code>fbari</code> are all look up tables, containing five values, which correspond to five different wavebands. The choice of waveband is indicated by <code>icx</code>. The particle size dependence comes from <code>radice</code>, so each parameter consists of both a size independent and a size dependent contribution.</p>
 <div class="quarto-figure quarto-figure-center">
 <figure class="figure">
-<p><img src="./ice_cloud_optical_depth.png" class="img-fluid figure-img"></p>
+<p><img src="../ice_cloud_optical_depth.png" class="img-fluid figure-img"></p>
 <figcaption><em>The dependence of cloud optical depth</em> <code>taucmc</code> <em>on cloud ice particle size (with an ice water path of 1), with different lines representing the different wavebands.</em></figcaption>
 </figure>
 </div>
@@ -651,7 +669,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p><code>radius_dependent_absorption</code> is the default choice for cloud liquid water properties in <code>climt</code>. In this case, the longwave absorption coefficient and the shortwave parameters <code>extcoliq</code>, <code>ssacoliq</code>, and <code>gliq</code> are interpolated from look up tables. The look up tables have values for particle sizes in the range [2.5, 59.5] microns in 1 micron intervals (58 values) for each of the 16 longwave and 14 shortwave wavebands. The shortwave parameter <code>forwliq</code> is calculated as the square of <code>gliq</code>.</p>
 <div class="quarto-figure quarto-figure-center">
 <figure class="figure">
-<p><img src="./liquid_cloud_optical_depth.png" class="img-fluid figure-img"></p>
+<p><img src="../liquid_cloud_optical_depth.png" class="img-fluid figure-img"></p>
 <figcaption><em>The dependence of cloud optical depth</em> <code>taucmc</code> <em>on cloud liquid water particle size (with a liquid water path of 1), with different lines representing the different wavebands.</em></figcaption>
 </figure>
 </div>
@@ -1451,7 +1469,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb17-308"><a href="#cb17-308" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb17-309"><a href="#cb17-309" aria-hidden="true" tabindex="-1"></a>![*The dependence of cloud optical depth* <span class="in">`taucmc`</span> *on cloud ice</span>
 <span id="cb17-310"><a href="#cb17-310" aria-hidden="true" tabindex="-1"></a>particle size (with an ice water path of 1), with different lines</span>
-<span id="cb17-311"><a href="#cb17-311" aria-hidden="true" tabindex="-1"></a>representing the different wavebands.*](./ice_cloud_optical_depth.png)</span>
+<span id="cb17-311"><a href="#cb17-311" aria-hidden="true" tabindex="-1"></a>representing the different wavebands.*](../ice_cloud_optical_depth.png)</span>
 <span id="cb17-312"><a href="#cb17-312" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb17-313"><a href="#cb17-313" aria-hidden="true" tabindex="-1"></a><span class="fu">#### key_streamer_manual</span></span>
 <span id="cb17-314"><a href="#cb17-314" aria-hidden="true" tabindex="-1"></a></span>
@@ -1520,7 +1538,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb17-377"><a href="#cb17-377" aria-hidden="true" tabindex="-1"></a>![*The dependence of cloud optical depth* <span class="in">`taucmc`</span> *on cloud liquid</span>
 <span id="cb17-378"><a href="#cb17-378" aria-hidden="true" tabindex="-1"></a>water particle size (with a liquid water path of 1), with different</span>
 <span id="cb17-379"><a href="#cb17-379" aria-hidden="true" tabindex="-1"></a>lines representing the different</span>
-<span id="cb17-380"><a href="#cb17-380" aria-hidden="true" tabindex="-1"></a>wavebands.*](./liquid_cloud_optical_depth.png)</span>
+<span id="cb17-380"><a href="#cb17-380" aria-hidden="true" tabindex="-1"></a>wavebands.*](../liquid_cloud_optical_depth.png)</span>
 <span id="cb17-381"><a href="#cb17-381" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb17-382"><a href="#cb17-382" aria-hidden="true" tabindex="-1"></a><span class="fu">### Cloud overlap method</span></span>
 <span id="cb17-383"><a href="#cb17-383" aria-hidden="true" tabindex="-1"></a></span>

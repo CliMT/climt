@@ -195,6 +195,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>SurfaceLayerDrag(minimum_wind_speed<span class="op">=</span><span class="fl">1.0</span>, <span class="op">**</span>kwargs)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>BEST stability-dependent surface drag coefficients for momentum and heat.</p>
 <p>Computes <code>surface_drag_coefficient_for_momentum_in_air</code> (<code>C_Dm</code>) and <code>surface_drag_coefficient_for_heat_in_air</code> (<code>C_Dh</code>) from the lowest model level and surface fields, using per-cell <code>surface_roughness_length</code> and stability factor 1.0 over <code>"sea"</code> and <code>"sea_ice"</code> else 0.01.</p>
+<p>The bulk Richardson number is limited to <code>0.25 / (1.0004 eps)</code>, with <code>eps</code> the stability factor (BEST Eq. 6.6): in more stable air both coefficients keep the small values they have there.</p>
 <p>The lowest-level height is <code>z1 = max((R_d T1 / g) ln(ps / p1), 2 m)</code>, and the lowest-level wind speed is floored at <code>minimum_wind_speed</code>.</p>
 <p>Runs on JAX when any state value is a <code>jax.Array</code> (64-bit required).</p>
 
@@ -668,10 +669,14 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>model level and surface fields, using per-cell ``surface_roughness_length``</span>
 <span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>and stability factor 1.0 over ``"sea"`` and ``"sea_ice"`` else 0.01.</span>
 <span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>The lowest-level height is ``z1 = max((R_d T1 / g) ln(ps / p1), 2 m)``, and</span>
-<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>the lowest-level wind speed is floored at ``minimum_wind_speed``.</span>
-<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>Runs on JAX when any state value is a ``jax.Array`` (64-bit required).</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>The bulk Richardson number is limited to ``0.25 / (1.0004 eps)``, with ``eps``</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>the stability factor (BEST Eq. 6.6): in more stable air both coefficients keep</span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>the small values they have there.</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>The lowest-level height is ``z1 = max((R_d T1 / g) ln(ps / p1), 2 m)``, and</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>the lowest-level wind speed is floored at ``minimum_wind_speed``.</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>Runs on JAX when any state value is a ``jax.Array`` (64-bit required).</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

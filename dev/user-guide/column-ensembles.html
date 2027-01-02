@@ -109,6 +109,35 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   }
 }</script>
 
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
 
 </head>
 
@@ -318,6 +347,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/cloud_physics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cloud and rain, in columns and for a model that resolves clouds</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/tiedtke_forbes_clouds.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Clouds with ice: ECMWF’s scheme</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/dry_convective_adjustment.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Dry convective adjustment</span></a>
   </div>
@@ -332,6 +373,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <div class="sidebar-item-container"> 
   <a href="../user-guide/stable_boundary_layer.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Stable boundary layer</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user-guide/ysu_boundary_layer.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">YSU nonlocal boundary layer</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -472,7 +519,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
    
   <ul>
   <li><a href="#introduction" id="toc-introduction" class="nav-link active" data-scroll-target="#introduction">Introduction</a></li>
-  <li><a href="#building-a-column-model" id="toc-building-a-column-model" class="nav-link" data-scroll-target="#building-a-column-model">Building a column model</a></li>
+  <li><a href="#building-a-column-model" id="toc-building-a-column-model" class="nav-link" data-scroll-target="#building-a-column-model">Building a column model</a>
+  <ul class="collapse">
+  <li><a href="#rain-under-adams-bashforth" id="toc-rain-under-adams-bashforth" class="nav-link" data-scroll-target="#rain-under-adams-bashforth">Rain under Adams–Bashforth</a></li>
+  </ul></li>
   <li><a href="#what-can-be-compiled" id="toc-what-can-be-compiled" class="nav-link" data-scroll-target="#what-can-be-compiled">What can be compiled</a></li>
   <li><a href="#scenarios" id="toc-scenarios" class="nav-link" data-scroll-target="#scenarios">Scenarios</a></li>
   <li><a href="#threads" id="toc-threads" class="nav-link" data-scroll-target="#threads">Threads</a></li>
@@ -539,7 +589,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a>ds <span class="op">=</span> result.to_xarray()                        <span class="co"># time series as an xarray Dataset</span></span>
 <span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a>state <span class="op">=</span> model.to_state()                       <span class="co"># back to a sympl state</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Each step applies, in this order, the diagnostic components, the tendency components (their tendencies summed in the order given, then stepped with Euler or Adams–Bashforth), the steppers, and finally the prescribed quantities. This is the order of the sympl loop in <code>examples/gmd_radiative_convective_unyt.py</code>. Calling <code>run</code> again continues from where the last call stopped, including the Adams–Bashforth history.</p>
+<section id="rain-under-adams-bashforth" class="level3">
+<h3 class="anchored" data-anchor-id="rain-under-adams-bashforth">Rain under Adams–Bashforth</h3>
+<p>Adams–Bashforth of order 3 takes <span class="math inline">\(\tfrac{23}{12}F_n - \tfrac{4}{3}F_{n-1} + \tfrac{5}{12}F_{n-2}\)</span> out of the air, not the tendency <span class="math inline">\(F_n\)</span> of the step’s own call. The builder gives the precipitation that tendency components report the same weights (<code>convective_precipitation_rate</code>, <code>stratiform_precipitation_rate</code>, <code>precipitation_amount</code> and <code>snowfall_amount</code>), so that the rain in the state, which the surface receives, is the water the air lost in that step. In a column of Emanuel convection over <code>SecondBEST</code> soil, with 12 mm of rain in a day and steps of 10 minutes, the water of soil and air closes to 1e-7 mm in every step at order 3 (it was off by up to 0.12 mm). This is the one difference from the sympl loop: <code>sympl.AdamsBashforth</code> returns the rain of the last call.</p>
+<p>Where rain stops suddenly the weighted sum can be negative for a step or two. Then the air gets water back in that step, and the surface gives it. In that column it happened in one step of 144, with 0.02 mm; at order 4, in 21 steps, with 1.3 mm in all. With <code>"euler"</code>, and for components in <code>steppers</code>, the rain is that of the call.</p>
+<p>The heat of the rain needs nothing more. The latent heat of convection is in the temperature tendency, which has the same weights, and rain brings no heat into the soil of <code>SecondBEST</code> or <code>BucketHydrology</code>. Falling snow brings <code>ThicknessDistributionSeaIce</code> its heat of fusion in proportion to the rate, and so with the weights too.</p>
 <p>The example state can be a <code>sympl.DataArray</code> state or a <code>UnytStateContainer</code> state. Its units and dimension order become the model’s: <code>model.state</code> holds raw arrays in those units, and <code>model.specs[name]</code> gives each array’s dimensions, shape and units.</p>
+</section>
 </section>
 <section id="what-can-be-compiled" class="level2">
 <h2 class="anchored" data-anchor-id="what-can-be-compiled">What can be compiled</h2>
@@ -1184,139 +1240,161 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb4-54"><a href="#cb4-54" aria-hidden="true" tabindex="-1"></a><span class="in">`examples/gmd_radiative_convective_unyt.py`</span>. Calling <span class="in">`run`</span> again continues</span>
 <span id="cb4-55"><a href="#cb4-55" aria-hidden="true" tabindex="-1"></a>from where the last call stopped, including the Adams–Bashforth history.</span>
 <span id="cb4-56"><a href="#cb4-56" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-57"><a href="#cb4-57" aria-hidden="true" tabindex="-1"></a>The example state can be a <span class="in">`sympl.DataArray`</span> state or a <span class="in">`UnytStateContainer`</span></span>
-<span id="cb4-58"><a href="#cb4-58" aria-hidden="true" tabindex="-1"></a>state. Its units and dimension order become the model's: <span class="in">`model.state`</span> holds</span>
-<span id="cb4-59"><a href="#cb4-59" aria-hidden="true" tabindex="-1"></a>raw arrays in those units, and <span class="in">`model.specs[name]`</span> gives each array's</span>
-<span id="cb4-60"><a href="#cb4-60" aria-hidden="true" tabindex="-1"></a>dimensions, shape and units.</span>
-<span id="cb4-61"><a href="#cb4-61" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-62"><a href="#cb4-62" aria-hidden="true" tabindex="-1"></a><span class="fu">## What can be compiled</span></span>
-<span id="cb4-63"><a href="#cb4-63" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-64"><a href="#cb4-64" aria-hidden="true" tabindex="-1"></a>Any component with an <span class="in">`array_call`</span> can be compiled. The following are refused</span>
-<span id="cb4-65"><a href="#cb4-65" aria-hidden="true" tabindex="-1"></a>at build time with a <span class="in">`climt.CompileError`</span> that names the component and the</span>
-<span id="cb4-66"><a href="#cb4-66" aria-hidden="true" tabindex="-1"></a>reason:</span>
-<span id="cb4-67"><a href="#cb4-67" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-68"><a href="#cb4-68" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>sympl wrappers: <span class="in">`UpdateFrequencyWrapper`</span>, <span class="in">`TimeDifferencingWrapper`</span> and</span>
-<span id="cb4-69"><a href="#cb4-69" aria-hidden="true" tabindex="-1"></a>  <span class="in">`ScalingWrapper`</span>;</span>
-<span id="cb4-70"><a href="#cb4-70" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>time stepping other than <span class="in">`"euler"`</span> and <span class="in">`"adams_bashforth"`</span> (orders 1 to 4);</span>
-<span id="cb4-71"><a href="#cb4-71" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>an input missing from the example state. This includes a diagnostic that</span>
-<span id="cb4-72"><a href="#cb4-72" aria-hidden="true" tabindex="-1"></a>  another component produces: put it in the example state (for instance with</span>
-<span id="cb4-73"><a href="#cb4-73" aria-hidden="true" tabindex="-1"></a>  <span class="in">`get_default_state`</span> on all the components) before building;</span>
-<span id="cb4-74"><a href="#cb4-74" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>a diagnostic produced by two components;</span>
-<span id="cb4-75"><a href="#cb4-75" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>units that cannot be converted by a scale and an offset;</span>
-<span id="cb4-76"><a href="#cb4-76" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>a tendency of a quantity held in an offset unit, such as <span class="in">`degC`</span>. Use kelvin.</span>
-<span id="cb4-77"><a href="#cb4-77" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-78"><a href="#cb4-78" aria-hidden="true" tabindex="-1"></a>Some components read physical constants at construction:</span>
-<span id="cb4-79"><a href="#cb4-79" aria-hidden="true" tabindex="-1"></a><span class="in">`SimplePhysics`</span>, <span class="in">`GrayLongwaveRadiation`</span> and <span class="in">`DryConvectiveAdjustment`</span>. If you</span>
-<span id="cb4-80"><a href="#cb4-80" aria-hidden="true" tabindex="-1"></a>change a constant with <span class="in">`climt.set_constants_from_dict`</span>, construct the</span>
-<span id="cb4-81"><a href="#cb4-81" aria-hidden="true" tabindex="-1"></a>component again. Others still read constants on every call: the CORK</span>
-<span id="cb4-82"><a href="#cb4-82" aria-hidden="true" tabindex="-1"></a>longwave and shortwave schemes, <span class="in">`BergerSolarInsolation`</span> and</span>
-<span id="cb4-83"><a href="#cb4-83" aria-hidden="true" tabindex="-1"></a><span class="in">`DcmipInitialConditions`</span>. They give correct results in a compiled model, but</span>
-<span id="cb4-84"><a href="#cb4-84" aria-hidden="true" tabindex="-1"></a>are slower there than the other components.</span>
+<span id="cb4-57"><a href="#cb4-57" aria-hidden="true" tabindex="-1"></a><span class="fu">### Rain under Adams–Bashforth {#rain-under-adams-bashforth}</span></span>
+<span id="cb4-58"><a href="#cb4-58" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-59"><a href="#cb4-59" aria-hidden="true" tabindex="-1"></a>Adams–Bashforth of order 3 takes $\tfrac{23}{12}F_n - \tfrac{4}{3}F_{n-1} + \tfrac{5}{12}F_{n-2}$</span>
+<span id="cb4-60"><a href="#cb4-60" aria-hidden="true" tabindex="-1"></a>out of the air, not the tendency $F_n$ of the step's own call. The builder gives the</span>
+<span id="cb4-61"><a href="#cb4-61" aria-hidden="true" tabindex="-1"></a>precipitation that tendency components report the same weights</span>
+<span id="cb4-62"><a href="#cb4-62" aria-hidden="true" tabindex="-1"></a>(<span class="in">`convective_precipitation_rate`</span>, <span class="in">`stratiform_precipitation_rate`</span>, <span class="in">`precipitation_amount`</span></span>
+<span id="cb4-63"><a href="#cb4-63" aria-hidden="true" tabindex="-1"></a>and <span class="in">`snowfall_amount`</span>), so that the rain in the state, which the surface receives, is the</span>
+<span id="cb4-64"><a href="#cb4-64" aria-hidden="true" tabindex="-1"></a>water the air lost in that step. In a column of Emanuel convection over <span class="in">`SecondBEST`</span> soil, with</span>
+<span id="cb4-65"><a href="#cb4-65" aria-hidden="true" tabindex="-1"></a>12 mm of rain in a day and steps of 10 minutes, the water of soil and air closes to 1e-7 mm in every step at order 3</span>
+<span id="cb4-66"><a href="#cb4-66" aria-hidden="true" tabindex="-1"></a>(it was off by up to 0.12 mm). This is the one difference from the sympl loop:</span>
+<span id="cb4-67"><a href="#cb4-67" aria-hidden="true" tabindex="-1"></a><span class="in">`sympl.AdamsBashforth`</span> returns the rain of the last call.</span>
+<span id="cb4-68"><a href="#cb4-68" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-69"><a href="#cb4-69" aria-hidden="true" tabindex="-1"></a>Where rain stops suddenly the weighted sum can be negative for a step or two. Then the air</span>
+<span id="cb4-70"><a href="#cb4-70" aria-hidden="true" tabindex="-1"></a>gets water back in that step, and the surface gives it. In that column it happened in one step of 144, with</span>
+<span id="cb4-71"><a href="#cb4-71" aria-hidden="true" tabindex="-1"></a>0.02 mm; at order 4, in 21 steps, with 1.3 mm in all. With <span class="in">`"euler"`</span>, and for components in <span class="in">`steppers`</span>, the rain is</span>
+<span id="cb4-72"><a href="#cb4-72" aria-hidden="true" tabindex="-1"></a>that of the call.</span>
+<span id="cb4-73"><a href="#cb4-73" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-74"><a href="#cb4-74" aria-hidden="true" tabindex="-1"></a>The heat of the rain needs nothing more. The latent heat of convection is in the temperature</span>
+<span id="cb4-75"><a href="#cb4-75" aria-hidden="true" tabindex="-1"></a>tendency, which has the same weights, and rain brings no heat into the soil of <span class="in">`SecondBEST`</span> or</span>
+<span id="cb4-76"><a href="#cb4-76" aria-hidden="true" tabindex="-1"></a><span class="in">`BucketHydrology`</span>. Falling snow brings <span class="in">`ThicknessDistributionSeaIce`</span> its heat of fusion in</span>
+<span id="cb4-77"><a href="#cb4-77" aria-hidden="true" tabindex="-1"></a>proportion to the rate, and so with the weights too.</span>
+<span id="cb4-78"><a href="#cb4-78" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-79"><a href="#cb4-79" aria-hidden="true" tabindex="-1"></a>The example state can be a <span class="in">`sympl.DataArray`</span> state or a <span class="in">`UnytStateContainer`</span></span>
+<span id="cb4-80"><a href="#cb4-80" aria-hidden="true" tabindex="-1"></a>state. Its units and dimension order become the model's: <span class="in">`model.state`</span> holds</span>
+<span id="cb4-81"><a href="#cb4-81" aria-hidden="true" tabindex="-1"></a>raw arrays in those units, and <span class="in">`model.specs[name]`</span> gives each array's</span>
+<span id="cb4-82"><a href="#cb4-82" aria-hidden="true" tabindex="-1"></a>dimensions, shape and units.</span>
+<span id="cb4-83"><a href="#cb4-83" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-84"><a href="#cb4-84" aria-hidden="true" tabindex="-1"></a><span class="fu">## What can be compiled</span></span>
 <span id="cb4-85"><a href="#cb4-85" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-86"><a href="#cb4-86" aria-hidden="true" tabindex="-1"></a><span class="fu">## Scenarios</span></span>
-<span id="cb4-87"><a href="#cb4-87" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-88"><a href="#cb4-88" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.Scenarios(n, inputs, parameters)`</span> runs <span class="in">`n`</span> scenarios as <span class="in">`n`</span> columns. A</span>
-<span id="cb4-89"><a href="#cb4-89" aria-hidden="true" tabindex="-1"></a>one-column example state is expanded along <span class="in">`lon`</span> to <span class="in">`n`</span> columns.</span>
-<span id="cb4-90"><a href="#cb4-90" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-91"><a href="#cb4-91" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
-<span id="cb4-92"><a href="#cb4-92" aria-hidden="true" tabindex="-1"></a>n <span class="op">=</span> <span class="dv">64</span></span>
-<span id="cb4-93"><a href="#cb4-93" aria-hidden="true" tabindex="-1"></a>scenarios <span class="op">=</span> climt.Scenarios(</span>
-<span id="cb4-94"><a href="#cb4-94" aria-hidden="true" tabindex="-1"></a>    n,</span>
-<span id="cb4-95"><a href="#cb4-95" aria-hidden="true" tabindex="-1"></a>    inputs<span class="op">=</span>{<span class="st">"surface_temperature"</span>: np.linspace(<span class="fl">295.</span>, <span class="fl">305.</span>, n)},</span>
-<span id="cb4-96"><a href="#cb4-96" aria-hidden="true" tabindex="-1"></a>    parameters<span class="op">=</span>{(convection, <span class="st">"ALPHA"</span>): np.linspace(<span class="fl">0.1</span>, <span class="fl">0.3</span>, n)},</span>
-<span id="cb4-97"><a href="#cb4-97" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb4-98"><a href="#cb4-98" aria-hidden="true" tabindex="-1"></a>model <span class="op">=</span> climt.build_column_model(state, scenarios<span class="op">=</span>scenarios, <span class="op">**</span>kwargs)</span>
-<span id="cb4-99"><a href="#cb4-99" aria-hidden="true" tabindex="-1"></a>column_7 <span class="op">=</span> model.to_state(scenario<span class="op">=</span><span class="dv">7</span>)   <span class="co"># one scenario as a one-column state</span></span>
-<span id="cb4-100"><a href="#cb4-100" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb4-101"><a href="#cb4-101" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-102"><a href="#cb4-102" aria-hidden="true" tabindex="-1"></a>**Inputs** are given in the example state's units, either one value per</span>
-<span id="cb4-103"><a href="#cb4-103" aria-hidden="true" tabindex="-1"></a>scenario (shape <span class="in">`(n,)`</span>, broadcast over the quantity's other dimensions) or a</span>
-<span id="cb4-104"><a href="#cb4-104" aria-hidden="true" tabindex="-1"></a>full profile per scenario (shape <span class="in">`(n, ...)`</span>). Quantities not listed are the</span>
-<span id="cb4-105"><a href="#cb4-105" aria-hidden="true" tabindex="-1"></a>same in every column.</span>
-<span id="cb4-106"><a href="#cb4-106" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-107"><a href="#cb4-107" aria-hidden="true" tabindex="-1"></a>**Per-column parameters** are listed in a component class's</span>
-<span id="cb4-108"><a href="#cb4-108" aria-hidden="true" tabindex="-1"></a><span class="in">`per_column_parameters`</span>, and every column gets its own value inside the</span>
-<span id="cb4-109"><a href="#cb4-109" aria-hidden="true" tabindex="-1"></a>compiled kernel. <span class="in">`EmanuelConvectionPython`</span> declares all its <span class="in">`EmanuelParams`</span></span>
-<span id="cb4-110"><a href="#cb4-110" aria-hidden="true" tabindex="-1"></a>fields except <span class="in">`IPBL`</span>, <span class="in">`MINORIG`</span>, <span class="in">`DELT0`</span> and <span class="in">`RD`</span>; <span class="in">`SimplePhysics`</span> declares,</span>
-<span id="cb4-111"><a href="#cb4-111" aria-hidden="true" tabindex="-1"></a>for example, <span class="in">`top_of_boundary_layer`</span>. Outside of scenarios,</span>
-<span id="cb4-112"><a href="#cb4-112" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.with_parameters(component, values, ncol)`</span> returns a copy of a</span>
-<span id="cb4-113"><a href="#cb4-113" aria-hidden="true" tabindex="-1"></a>component with per-column values.</span>
-<span id="cb4-114"><a href="#cb4-114" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-115"><a href="#cb4-115" aria-hidden="true" tabindex="-1"></a>**Grouped parameters** are listed in <span class="in">`grouped_parameters`</span>. They cannot vary</span>
-<span id="cb4-116"><a href="#cb4-116" aria-hidden="true" tabindex="-1"></a>inside a kernel call, so the columns are split into groups that share a value</span>
-<span id="cb4-117"><a href="#cb4-117" aria-hidden="true" tabindex="-1"></a>and the component is called once per group. <span class="in">`RRTMGShortwave`</span> groups on</span>
-<span id="cb4-118"><a href="#cb4-118" aria-hidden="true" tabindex="-1"></a><span class="in">`stellar_irradiance`</span>.</span>
-<span id="cb4-119"><a href="#cb4-119" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-120"><a href="#cb4-120" aria-hidden="true" tabindex="-1"></a>A per-scenario array of the wrong length or shape, or a parameter the</span>
-<span id="cb4-121"><a href="#cb4-121" aria-hidden="true" tabindex="-1"></a>component does not declare, is a <span class="in">`ValueError`</span> (or <span class="in">`CompileError`</span>) at build</span>
-<span id="cb4-122"><a href="#cb4-122" aria-hidden="true" tabindex="-1"></a>time that names the quantity or parameter.</span>
+<span id="cb4-86"><a href="#cb4-86" aria-hidden="true" tabindex="-1"></a>Any component with an <span class="in">`array_call`</span> can be compiled. The following are refused</span>
+<span id="cb4-87"><a href="#cb4-87" aria-hidden="true" tabindex="-1"></a>at build time with a <span class="in">`climt.CompileError`</span> that names the component and the</span>
+<span id="cb4-88"><a href="#cb4-88" aria-hidden="true" tabindex="-1"></a>reason:</span>
+<span id="cb4-89"><a href="#cb4-89" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-90"><a href="#cb4-90" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>sympl wrappers: <span class="in">`UpdateFrequencyWrapper`</span>, <span class="in">`TimeDifferencingWrapper`</span> and</span>
+<span id="cb4-91"><a href="#cb4-91" aria-hidden="true" tabindex="-1"></a>  <span class="in">`ScalingWrapper`</span>;</span>
+<span id="cb4-92"><a href="#cb4-92" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>time stepping other than <span class="in">`"euler"`</span> and <span class="in">`"adams_bashforth"`</span> (orders 1 to 4);</span>
+<span id="cb4-93"><a href="#cb4-93" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>an input missing from the example state. This includes a diagnostic that</span>
+<span id="cb4-94"><a href="#cb4-94" aria-hidden="true" tabindex="-1"></a>  another component produces: put it in the example state (for instance with</span>
+<span id="cb4-95"><a href="#cb4-95" aria-hidden="true" tabindex="-1"></a>  <span class="in">`get_default_state`</span> on all the components) before building;</span>
+<span id="cb4-96"><a href="#cb4-96" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>a diagnostic produced by two components;</span>
+<span id="cb4-97"><a href="#cb4-97" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>units that cannot be converted by a scale and an offset;</span>
+<span id="cb4-98"><a href="#cb4-98" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>a tendency of a quantity held in an offset unit, such as <span class="in">`degC`</span>. Use kelvin.</span>
+<span id="cb4-99"><a href="#cb4-99" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-100"><a href="#cb4-100" aria-hidden="true" tabindex="-1"></a>Some components read physical constants at construction:</span>
+<span id="cb4-101"><a href="#cb4-101" aria-hidden="true" tabindex="-1"></a><span class="in">`SimplePhysics`</span>, <span class="in">`GrayLongwaveRadiation`</span> and <span class="in">`DryConvectiveAdjustment`</span>. If you</span>
+<span id="cb4-102"><a href="#cb4-102" aria-hidden="true" tabindex="-1"></a>change a constant with <span class="in">`climt.set_constants_from_dict`</span>, construct the</span>
+<span id="cb4-103"><a href="#cb4-103" aria-hidden="true" tabindex="-1"></a>component again. Others still read constants on every call: the CORK</span>
+<span id="cb4-104"><a href="#cb4-104" aria-hidden="true" tabindex="-1"></a>longwave and shortwave schemes, <span class="in">`BergerSolarInsolation`</span> and</span>
+<span id="cb4-105"><a href="#cb4-105" aria-hidden="true" tabindex="-1"></a><span class="in">`DcmipInitialConditions`</span>. They give correct results in a compiled model, but</span>
+<span id="cb4-106"><a href="#cb4-106" aria-hidden="true" tabindex="-1"></a>are slower there than the other components.</span>
+<span id="cb4-107"><a href="#cb4-107" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-108"><a href="#cb4-108" aria-hidden="true" tabindex="-1"></a><span class="fu">## Scenarios</span></span>
+<span id="cb4-109"><a href="#cb4-109" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-110"><a href="#cb4-110" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.Scenarios(n, inputs, parameters)`</span> runs <span class="in">`n`</span> scenarios as <span class="in">`n`</span> columns. A</span>
+<span id="cb4-111"><a href="#cb4-111" aria-hidden="true" tabindex="-1"></a>one-column example state is expanded along <span class="in">`lon`</span> to <span class="in">`n`</span> columns.</span>
+<span id="cb4-112"><a href="#cb4-112" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-113"><a href="#cb4-113" aria-hidden="true" tabindex="-1"></a><span class="in">``` python</span></span>
+<span id="cb4-114"><a href="#cb4-114" aria-hidden="true" tabindex="-1"></a>n <span class="op">=</span> <span class="dv">64</span></span>
+<span id="cb4-115"><a href="#cb4-115" aria-hidden="true" tabindex="-1"></a>scenarios <span class="op">=</span> climt.Scenarios(</span>
+<span id="cb4-116"><a href="#cb4-116" aria-hidden="true" tabindex="-1"></a>    n,</span>
+<span id="cb4-117"><a href="#cb4-117" aria-hidden="true" tabindex="-1"></a>    inputs<span class="op">=</span>{<span class="st">"surface_temperature"</span>: np.linspace(<span class="fl">295.</span>, <span class="fl">305.</span>, n)},</span>
+<span id="cb4-118"><a href="#cb4-118" aria-hidden="true" tabindex="-1"></a>    parameters<span class="op">=</span>{(convection, <span class="st">"ALPHA"</span>): np.linspace(<span class="fl">0.1</span>, <span class="fl">0.3</span>, n)},</span>
+<span id="cb4-119"><a href="#cb4-119" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb4-120"><a href="#cb4-120" aria-hidden="true" tabindex="-1"></a>model <span class="op">=</span> climt.build_column_model(state, scenarios<span class="op">=</span>scenarios, <span class="op">**</span>kwargs)</span>
+<span id="cb4-121"><a href="#cb4-121" aria-hidden="true" tabindex="-1"></a>column_7 <span class="op">=</span> model.to_state(scenario<span class="op">=</span><span class="dv">7</span>)   <span class="co"># one scenario as a one-column state</span></span>
+<span id="cb4-122"><a href="#cb4-122" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
 <span id="cb4-123"><a href="#cb4-123" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-124"><a href="#cb4-124" aria-hidden="true" tabindex="-1"></a>Each column of a scenario model equals a sympl run of that scenario on its</span>
-<span id="cb4-125"><a href="#cb4-125" aria-hidden="true" tabindex="-1"></a>own, to a relative tolerance of 10⁻¹².</span>
-<span id="cb4-126"><a href="#cb4-126" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-127"><a href="#cb4-127" aria-hidden="true" tabindex="-1"></a><span class="fu">## Threads</span></span>
+<span id="cb4-124"><a href="#cb4-124" aria-hidden="true" tabindex="-1"></a>**Inputs** are given in the example state's units, either one value per</span>
+<span id="cb4-125"><a href="#cb4-125" aria-hidden="true" tabindex="-1"></a>scenario (shape <span class="in">`(n,)`</span>, broadcast over the quantity's other dimensions) or a</span>
+<span id="cb4-126"><a href="#cb4-126" aria-hidden="true" tabindex="-1"></a>full profile per scenario (shape <span class="in">`(n, ...)`</span>). Quantities not listed are the</span>
+<span id="cb4-127"><a href="#cb4-127" aria-hidden="true" tabindex="-1"></a>same in every column.</span>
 <span id="cb4-128"><a href="#cb4-128" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-129"><a href="#cb4-129" aria-hidden="true" tabindex="-1"></a><span class="in">`build_column_model(..., threads=None)`</span> sets numba's thread count during</span>
-<span id="cb4-130"><a href="#cb4-130" aria-hidden="true" tabindex="-1"></a><span class="in">`run`</span>. By default it uses one thread below <span class="in">`PARALLEL_MIN_COLUMNS`</span> columns</span>
-<span id="cb4-131"><a href="#cb4-131" aria-hidden="true" tabindex="-1"></a>(32) and <span class="in">`numba.config.NUMBA_NUM_THREADS`</span> at or above it. Pass</span>
-<span id="cb4-132"><a href="#cb4-132" aria-hidden="true" tabindex="-1"></a><span class="in">`threads=k`</span> to choose. <span class="in">`run`</span> restores the previous thread count when it</span>
-<span id="cb4-133"><a href="#cb4-133" aria-hidden="true" tabindex="-1"></a>returns, and also when it raises.</span>
-<span id="cb4-134"><a href="#cb4-134" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-135"><a href="#cb4-135" aria-hidden="true" tabindex="-1"></a><span class="fu">## Measured speed</span></span>
+<span id="cb4-129"><a href="#cb4-129" aria-hidden="true" tabindex="-1"></a>**Per-column parameters** are listed in a component class's</span>
+<span id="cb4-130"><a href="#cb4-130" aria-hidden="true" tabindex="-1"></a><span class="in">`per_column_parameters`</span>, and every column gets its own value inside the</span>
+<span id="cb4-131"><a href="#cb4-131" aria-hidden="true" tabindex="-1"></a>compiled kernel. <span class="in">`EmanuelConvectionPython`</span> declares all its <span class="in">`EmanuelParams`</span></span>
+<span id="cb4-132"><a href="#cb4-132" aria-hidden="true" tabindex="-1"></a>fields except <span class="in">`IPBL`</span>, <span class="in">`MINORIG`</span>, <span class="in">`DELT0`</span> and <span class="in">`RD`</span>; <span class="in">`SimplePhysics`</span> declares,</span>
+<span id="cb4-133"><a href="#cb4-133" aria-hidden="true" tabindex="-1"></a>for example, <span class="in">`top_of_boundary_layer`</span>. Outside of scenarios,</span>
+<span id="cb4-134"><a href="#cb4-134" aria-hidden="true" tabindex="-1"></a><span class="in">`climt.with_parameters(component, values, ncol)`</span> returns a copy of a</span>
+<span id="cb4-135"><a href="#cb4-135" aria-hidden="true" tabindex="-1"></a>component with per-column values.</span>
 <span id="cb4-136"><a href="#cb4-136" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-137"><a href="#cb4-137" aria-hidden="true" tabindex="-1"></a><span class="in">`benchmarks/scm_build.py`</span> times the GMD column (Emanuel convection, RRTMG</span>
-<span id="cb4-138"><a href="#cb4-138" aria-hidden="true" tabindex="-1"></a>longwave and shortwave, slab surface, simple physics): 20 warm-up steps, then</span>
-<span id="cb4-139"><a href="#cb4-139" aria-hidden="true" tabindex="-1"></a>200 timed steps. The results are in <span class="in">`benchmarks/results/scm_build.json`</span></span>
-<span id="cb4-140"><a href="#cb4-140" aria-hidden="true" tabindex="-1"></a>(Apple arm64, 11 cores, numba 0.68).</span>
+<span id="cb4-137"><a href="#cb4-137" aria-hidden="true" tabindex="-1"></a>**Grouped parameters** are listed in <span class="in">`grouped_parameters`</span>. They cannot vary</span>
+<span id="cb4-138"><a href="#cb4-138" aria-hidden="true" tabindex="-1"></a>inside a kernel call, so the columns are split into groups that share a value</span>
+<span id="cb4-139"><a href="#cb4-139" aria-hidden="true" tabindex="-1"></a>and the component is called once per group. <span class="in">`RRTMGShortwave`</span> groups on</span>
+<span id="cb4-140"><a href="#cb4-140" aria-hidden="true" tabindex="-1"></a><span class="in">`stellar_irradiance`</span>.</span>
 <span id="cb4-141"><a href="#cb4-141" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-142"><a href="#cb4-142" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Convection <span class="pp">|</span> Columns <span class="pp">|</span> sympl loop (ms/step) <span class="pp">|</span> compiled, 1 thread (ms/step) <span class="pp">|</span> compiled, 11 threads (ms/step) <span class="pp">|</span></span>
-<span id="cb4-143"><a href="#cb4-143" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---:|---:|---:|---:|</span></span>
-<span id="cb4-144"><a href="#cb4-144" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 1 <span class="pp">|</span> 1.63 <span class="pp">|</span> 0.32 <span class="pp">|</span> 0.32 <span class="pp">|</span></span>
-<span id="cb4-145"><a href="#cb4-145" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 16 <span class="pp">|</span> 3.78 <span class="pp">|</span> 2.42 <span class="pp">|</span> 0.85 <span class="pp">|</span></span>
-<span id="cb4-146"><a href="#cb4-146" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 256 <span class="pp">|</span> <span class="pp">|</span> 36.4 <span class="pp">|</span> 7.48 <span class="pp">|</span></span>
-<span id="cb4-147"><a href="#cb4-147" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 4096 <span class="pp">|</span> <span class="pp">|</span> 603 <span class="pp">|</span> 121 <span class="pp">|</span></span>
-<span id="cb4-148"><a href="#cb4-148" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 1 <span class="pp">|</span> 1.75 <span class="pp">|</span> 0.39 <span class="pp">|</span> 0.40 <span class="pp">|</span></span>
-<span id="cb4-149"><a href="#cb4-149" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 16 <span class="pp">|</span> 4.01 <span class="pp">|</span> 2.59 <span class="pp">|</span> 1.00 <span class="pp">|</span></span>
-<span id="cb4-150"><a href="#cb4-150" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 256 <span class="pp">|</span> <span class="pp">|</span> 39.4 <span class="pp">|</span> 7.92 <span class="pp">|</span></span>
-<span id="cb4-151"><a href="#cb4-151" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 4096 <span class="pp">|</span> <span class="pp">|</span> 643 <span class="pp">|</span> 115 <span class="pp">|</span></span>
-<span id="cb4-152"><a href="#cb4-152" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-153"><a href="#cb4-153" aria-hidden="true" tabindex="-1"></a>The sympl loop is the unyt-state loop, on one thread.</span>
-<span id="cb4-154"><a href="#cb4-154" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-155"><a href="#cb4-155" aria-hidden="true" tabindex="-1"></a>For one column the compiled model is about five times faster than the sympl</span>
-<span id="cb4-156"><a href="#cb4-156" aria-hidden="true" tabindex="-1"></a>loop. In the sympl loop about 80% of the time is spent outside the</span>
-<span id="cb4-157"><a href="#cb4-157" aria-hidden="true" tabindex="-1"></a>components' <span class="in">`array_call`</span>; compiled, about 25%. With 16 columns or more the</span>
-<span id="cb4-158"><a href="#cb4-158" aria-hidden="true" tabindex="-1"></a>physics dominates (2–4% outside on one thread), and the time per column</span>
-<span id="cb4-159"><a href="#cb4-159" aria-hidden="true" tabindex="-1"></a>settles at about 0.15 ms per step.</span>
-<span id="cb4-160"><a href="#cb4-160" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-161"><a href="#cb4-161" aria-hidden="true" tabindex="-1"></a>Most of the step is spent in RRTMG, whose column loop runs on OpenMP threads</span>
-<span id="cb4-162"><a href="#cb4-162" aria-hidden="true" tabindex="-1"></a>(<span class="in">`threads`</span> sets them along with numba's). With 11 threads the step is about</span>
-<span id="cb4-163"><a href="#cb4-163" aria-hidden="true" tabindex="-1"></a>2.7 times faster at 16 columns and about 5 times faster at 256 and 4096</span>
-<span id="cb4-164"><a href="#cb4-164" aria-hidden="true" tabindex="-1"></a>columns. A single column gains nothing: RRTMG starts no threads for one</span>
-<span id="cb4-165"><a href="#cb4-165" aria-hidden="true" tabindex="-1"></a>column. The benchmark does not separate the thread count from the kernel</span>
-<span id="cb4-166"><a href="#cb4-166" aria-hidden="true" tabindex="-1"></a>variant: <span class="in">`PARALLEL_MIN_COLUMNS`</span> (32) also selects the serial or parallel numba</span>
-<span id="cb4-167"><a href="#cb4-167" aria-hidden="true" tabindex="-1"></a>kernel of <span class="in">`EmanuelConvectionPython`</span> and <span class="in">`SimplePhysics`</span>, so at 1 and 16</span>
-<span id="cb4-168"><a href="#cb4-168" aria-hidden="true" tabindex="-1"></a>columns both thread settings ran the serial kernels, and the gain at 16</span>
-<span id="cb4-169"><a href="#cb4-169" aria-hidden="true" tabindex="-1"></a>columns is RRTMG's alone. Note that by default (<span class="in">`threads=None`</span>) a model with</span>
-<span id="cb4-170"><a href="#cb4-170" aria-hidden="true" tabindex="-1"></a>fewer than 32 columns runs on one thread, so at 16 columns pass <span class="in">`threads`</span></span>
-<span id="cb4-171"><a href="#cb4-171" aria-hidden="true" tabindex="-1"></a>to get that gain.</span>
-<span id="cb4-172"><a href="#cb4-172" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-173"><a href="#cb4-173" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
+<span id="cb4-142"><a href="#cb4-142" aria-hidden="true" tabindex="-1"></a>A per-scenario array of the wrong length or shape, or a parameter the</span>
+<span id="cb4-143"><a href="#cb4-143" aria-hidden="true" tabindex="-1"></a>component does not declare, is a <span class="in">`ValueError`</span> (or <span class="in">`CompileError`</span>) at build</span>
+<span id="cb4-144"><a href="#cb4-144" aria-hidden="true" tabindex="-1"></a>time that names the quantity or parameter.</span>
+<span id="cb4-145"><a href="#cb4-145" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-146"><a href="#cb4-146" aria-hidden="true" tabindex="-1"></a>Each column of a scenario model equals a sympl run of that scenario on its</span>
+<span id="cb4-147"><a href="#cb4-147" aria-hidden="true" tabindex="-1"></a>own, to a relative tolerance of 10⁻¹².</span>
+<span id="cb4-148"><a href="#cb4-148" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-149"><a href="#cb4-149" aria-hidden="true" tabindex="-1"></a><span class="fu">## Threads</span></span>
+<span id="cb4-150"><a href="#cb4-150" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-151"><a href="#cb4-151" aria-hidden="true" tabindex="-1"></a><span class="in">`build_column_model(..., threads=None)`</span> sets numba's thread count during</span>
+<span id="cb4-152"><a href="#cb4-152" aria-hidden="true" tabindex="-1"></a><span class="in">`run`</span>. By default it uses one thread below <span class="in">`PARALLEL_MIN_COLUMNS`</span> columns</span>
+<span id="cb4-153"><a href="#cb4-153" aria-hidden="true" tabindex="-1"></a>(32) and <span class="in">`numba.config.NUMBA_NUM_THREADS`</span> at or above it. Pass</span>
+<span id="cb4-154"><a href="#cb4-154" aria-hidden="true" tabindex="-1"></a><span class="in">`threads=k`</span> to choose. <span class="in">`run`</span> restores the previous thread count when it</span>
+<span id="cb4-155"><a href="#cb4-155" aria-hidden="true" tabindex="-1"></a>returns, and also when it raises.</span>
+<span id="cb4-156"><a href="#cb4-156" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-157"><a href="#cb4-157" aria-hidden="true" tabindex="-1"></a><span class="fu">## Measured speed</span></span>
+<span id="cb4-158"><a href="#cb4-158" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-159"><a href="#cb4-159" aria-hidden="true" tabindex="-1"></a><span class="in">`benchmarks/scm_build.py`</span> times the GMD column (Emanuel convection, RRTMG</span>
+<span id="cb4-160"><a href="#cb4-160" aria-hidden="true" tabindex="-1"></a>longwave and shortwave, slab surface, simple physics): 20 warm-up steps, then</span>
+<span id="cb4-161"><a href="#cb4-161" aria-hidden="true" tabindex="-1"></a>200 timed steps. The results are in <span class="in">`benchmarks/results/scm_build.json`</span></span>
+<span id="cb4-162"><a href="#cb4-162" aria-hidden="true" tabindex="-1"></a>(Apple arm64, 11 cores, numba 0.68).</span>
+<span id="cb4-163"><a href="#cb4-163" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-164"><a href="#cb4-164" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Convection <span class="pp">|</span> Columns <span class="pp">|</span> sympl loop (ms/step) <span class="pp">|</span> compiled, 1 thread (ms/step) <span class="pp">|</span> compiled, 11 threads (ms/step) <span class="pp">|</span></span>
+<span id="cb4-165"><a href="#cb4-165" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---:|---:|---:|---:|</span></span>
+<span id="cb4-166"><a href="#cb4-166" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 1 <span class="pp">|</span> 1.63 <span class="pp">|</span> 0.32 <span class="pp">|</span> 0.32 <span class="pp">|</span></span>
+<span id="cb4-167"><a href="#cb4-167" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 16 <span class="pp">|</span> 3.78 <span class="pp">|</span> 2.42 <span class="pp">|</span> 0.85 <span class="pp">|</span></span>
+<span id="cb4-168"><a href="#cb4-168" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 256 <span class="pp">|</span> <span class="pp">|</span> 36.4 <span class="pp">|</span> 7.48 <span class="pp">|</span></span>
+<span id="cb4-169"><a href="#cb4-169" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvection`</span> <span class="pp">|</span> 4096 <span class="pp">|</span> <span class="pp">|</span> 603 <span class="pp">|</span> 121 <span class="pp">|</span></span>
+<span id="cb4-170"><a href="#cb4-170" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 1 <span class="pp">|</span> 1.75 <span class="pp">|</span> 0.39 <span class="pp">|</span> 0.40 <span class="pp">|</span></span>
+<span id="cb4-171"><a href="#cb4-171" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 16 <span class="pp">|</span> 4.01 <span class="pp">|</span> 2.59 <span class="pp">|</span> 1.00 <span class="pp">|</span></span>
+<span id="cb4-172"><a href="#cb4-172" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 256 <span class="pp">|</span> <span class="pp">|</span> 39.4 <span class="pp">|</span> 7.92 <span class="pp">|</span></span>
+<span id="cb4-173"><a href="#cb4-173" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`EmanuelConvectionPython`</span> <span class="pp">|</span> 4096 <span class="pp">|</span> <span class="pp">|</span> 643 <span class="pp">|</span> 115 <span class="pp">|</span></span>
 <span id="cb4-174"><a href="#cb4-174" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-175"><a href="#cb4-175" aria-hidden="true" tabindex="-1"></a><span class="in">`examples/scm_ensemble.py`</span> runs 64 GMD columns over a sweep of surface</span>
-<span id="cb4-176"><a href="#cb4-176" aria-hidden="true" tabindex="-1"></a>temperature (295–305 K) and Emanuel <span class="in">`ALPHA`</span>, and prints the range of final</span>
-<span id="cb4-177"><a href="#cb4-177" aria-hidden="true" tabindex="-1"></a>surface temperatures and the run time:</span>
-<span id="cb4-178"><a href="#cb4-178" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-179"><a href="#cb4-179" aria-hidden="true" tabindex="-1"></a><span class="in">``` bash</span></span>
-<span id="cb4-180"><a href="#cb4-180" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> examples/scm_ensemble.py</span>
-<span id="cb4-181"><a href="#cb4-181" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-175"><a href="#cb4-175" aria-hidden="true" tabindex="-1"></a>The sympl loop is the unyt-state loop, on one thread.</span>
+<span id="cb4-176"><a href="#cb4-176" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-177"><a href="#cb4-177" aria-hidden="true" tabindex="-1"></a>For one column the compiled model is about five times faster than the sympl</span>
+<span id="cb4-178"><a href="#cb4-178" aria-hidden="true" tabindex="-1"></a>loop. In the sympl loop about 80% of the time is spent outside the</span>
+<span id="cb4-179"><a href="#cb4-179" aria-hidden="true" tabindex="-1"></a>components' <span class="in">`array_call`</span>; compiled, about 25%. With 16 columns or more the</span>
+<span id="cb4-180"><a href="#cb4-180" aria-hidden="true" tabindex="-1"></a>physics dominates (2–4% outside on one thread), and the time per column</span>
+<span id="cb4-181"><a href="#cb4-181" aria-hidden="true" tabindex="-1"></a>settles at about 0.15 ms per step.</span>
 <span id="cb4-182"><a href="#cb4-182" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-183"><a href="#cb4-183" aria-hidden="true" tabindex="-1"></a><span class="fu">## Limits</span></span>
-<span id="cb4-184"><a href="#cb4-184" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-185"><a href="#cb4-185" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>No sympl wrappers; apply update frequencies or scalings yourself.</span>
-<span id="cb4-186"><a href="#cb4-186" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Euler and Adams–Bashforth (orders 1 to 4) only.</span>
-<span id="cb4-187"><a href="#cb4-187" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Each column is independent: there is no horizontal transport.</span>
-<span id="cb4-188"><a href="#cb4-188" aria-hidden="true" tabindex="-1"></a>  A component that couples neighbouring columns (<span class="in">`couples_columns = True`</span>, as</span>
-<span id="cb4-189"><a href="#cb4-189" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CodronOcean`</span> sets) is refused with scenarios.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+<span id="cb4-183"><a href="#cb4-183" aria-hidden="true" tabindex="-1"></a>Most of the step is spent in RRTMG, whose column loop runs on OpenMP threads</span>
+<span id="cb4-184"><a href="#cb4-184" aria-hidden="true" tabindex="-1"></a>(<span class="in">`threads`</span> sets them along with numba's). With 11 threads the step is about</span>
+<span id="cb4-185"><a href="#cb4-185" aria-hidden="true" tabindex="-1"></a>2.7 times faster at 16 columns and about 5 times faster at 256 and 4096</span>
+<span id="cb4-186"><a href="#cb4-186" aria-hidden="true" tabindex="-1"></a>columns. A single column gains nothing: RRTMG starts no threads for one</span>
+<span id="cb4-187"><a href="#cb4-187" aria-hidden="true" tabindex="-1"></a>column. The benchmark does not separate the thread count from the kernel</span>
+<span id="cb4-188"><a href="#cb4-188" aria-hidden="true" tabindex="-1"></a>variant: <span class="in">`PARALLEL_MIN_COLUMNS`</span> (32) also selects the serial or parallel numba</span>
+<span id="cb4-189"><a href="#cb4-189" aria-hidden="true" tabindex="-1"></a>kernel of <span class="in">`EmanuelConvectionPython`</span> and <span class="in">`SimplePhysics`</span>, so at 1 and 16</span>
+<span id="cb4-190"><a href="#cb4-190" aria-hidden="true" tabindex="-1"></a>columns both thread settings ran the serial kernels, and the gain at 16</span>
+<span id="cb4-191"><a href="#cb4-191" aria-hidden="true" tabindex="-1"></a>columns is RRTMG's alone. Note that by default (<span class="in">`threads=None`</span>) a model with</span>
+<span id="cb4-192"><a href="#cb4-192" aria-hidden="true" tabindex="-1"></a>fewer than 32 columns runs on one thread, so at 16 columns pass <span class="in">`threads`</span></span>
+<span id="cb4-193"><a href="#cb4-193" aria-hidden="true" tabindex="-1"></a>to get that gain.</span>
+<span id="cb4-194"><a href="#cb4-194" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-195"><a href="#cb4-195" aria-hidden="true" tabindex="-1"></a><span class="fu">## Example</span></span>
+<span id="cb4-196"><a href="#cb4-196" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-197"><a href="#cb4-197" aria-hidden="true" tabindex="-1"></a><span class="in">`examples/scm_ensemble.py`</span> runs 64 GMD columns over a sweep of surface</span>
+<span id="cb4-198"><a href="#cb4-198" aria-hidden="true" tabindex="-1"></a>temperature (295–305 K) and Emanuel <span class="in">`ALPHA`</span>, and prints the range of final</span>
+<span id="cb4-199"><a href="#cb4-199" aria-hidden="true" tabindex="-1"></a>surface temperatures and the run time:</span>
+<span id="cb4-200"><a href="#cb4-200" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-201"><a href="#cb4-201" aria-hidden="true" tabindex="-1"></a><span class="in">``` bash</span></span>
+<span id="cb4-202"><a href="#cb4-202" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> examples/scm_ensemble.py</span>
+<span id="cb4-203"><a href="#cb4-203" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb4-204"><a href="#cb4-204" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-205"><a href="#cb4-205" aria-hidden="true" tabindex="-1"></a><span class="fu">## Limits</span></span>
+<span id="cb4-206"><a href="#cb4-206" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-207"><a href="#cb4-207" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>No sympl wrappers; apply update frequencies or scalings yourself.</span>
+<span id="cb4-208"><a href="#cb4-208" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Euler and Adams–Bashforth (orders 1 to 4) only.</span>
+<span id="cb4-209"><a href="#cb4-209" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Each column is independent: there is no horizontal transport.</span>
+<span id="cb4-210"><a href="#cb4-210" aria-hidden="true" tabindex="-1"></a>  A component that couples neighbouring columns (<span class="in">`couples_columns = True`</span>, as</span>
+<span id="cb4-211"><a href="#cb4-211" aria-hidden="true" tabindex="-1"></a>  <span class="in">`CodronOcean`</span> sets) is refused with scenarios.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 
