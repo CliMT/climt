@@ -1,5 +1,5 @@
-"""CloudSC's kernel against ECMWF's own code (data/cloudsc, made by scripts/experiments/cloudsc/make_reference.py), and its
-budgets."""
+"""TiedtkeForbesClouds's kernel against ECMWF's own code (data/tiedtke_forbes, made by
+scripts/experiments/tiedtke_forbes/make_reference.py), and its budgets."""
 import functools
 import importlib.util
 from pathlib import Path
@@ -7,8 +7,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from climt._components.cloudsc.kernel import Convection, cloudsc, excess_vapour, tidy
-from climt._components.cloudsc.params import CloudscParams, cloudsc_constants, huang_curves
+from climt._components.tiedtke_forbes.kernel import Convection, tiedtke_forbes, excess_vapour, tidy
+from climt._components.tiedtke_forbes.params import TiedtkeForbesParams, tiedtke_forbes_constants, huang_curves
 
 ROOT = Path(__file__).resolve().parents[1]
 BOUNDS = {"T": 1e-10, "water": 1e-13, "cover": 1e-11, "flux": 1e-13}     # K, kg/kg, 1, kg m-2 s-1
@@ -18,8 +18,8 @@ SPECIES = ("liquid", "ice", "rain", "snow")
 # ---- ECMWF's constants, curves and columns ------------------------------------------------------------------------
 
 def script(name):
-    """A script of scripts/experiments/cloudsc as a module."""
-    spec = importlib.util.spec_from_file_location(f"cloudsc_{name}", ROOT / f"scripts/experiments/cloudsc/{name}.py")
+    """A script of scripts/experiments/tiedtke_forbes as a module."""
+    spec = importlib.util.spec_from_file_location(f"tiedtke_forbes_{name}", ROOT / f"scripts/experiments/tiedtke_forbes/{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -31,12 +31,12 @@ random_columns = script("make_reference").random_columns
 
 @functools.lru_cache(maxsize=None)
 def reference(name):
-    with np.load(ROOT / "tests/data/cloudsc" / f"{name}.npz") as data:
+    with np.load(ROOT / "tests/data/tiedtke_forbes" / f"{name}.npz") as data:
         return {key: data[key] for key in data.files}
 
 
 def arguments(fields, dt):
-    """The arguments of ``cloudsc`` from ECMWF's inputs, whose first level is the top."""
+    """The arguments of ``tiedtke_forbes`` from ECMWF's inputs, whose first level is the top."""
     given = lambda name: fields[name][::-1]                                                      # noqa: E731
     before = lambda name, tendency: given(name) + dt * fields.get(tendency, np.zeros(1))[::-1]   # noqa: E731
     water = (fields["pclv"] + dt * fields.get("tendency_tmp_cld", 0.))[:, ::-1]
@@ -68,12 +68,12 @@ def load_jax():
 
 @functools.lru_cache(maxsize=None)
 def compiled():
-    return load_jax().jit(cloudsc, static_argnames="constants")
+    return load_jax().jit(tiedtke_forbes, static_argnames="constants")
 
 
-def run(xp, given, constants=ECMWF, params=CloudscParams()):
+def run(xp, given, constants=ECMWF, params=TiedtkeForbesParams()):
     if xp == "numpy":
-        return cloudsc(**given, constants=constants, params=params)
+        return tiedtke_forbes(**given, constants=constants, params=params)
     return load_jax().tree.map(np.asarray, compiled()(**given, constants=constants, params=params))
 
 
@@ -159,7 +159,7 @@ OFF = {
 @pytest.mark.parametrize("process", OFF)
 def test_every_process_matters(xp, process):
     given, theirs = case("random", 600)
-    assert not within(differences(run(xp, given, params=CloudscParams()._replace(**OFF[process])), given, theirs))
+    assert not within(differences(run(xp, given, params=TiedtkeForbesParams()._replace(**OFF[process])), given, theirs))
 
 
 @both
@@ -207,7 +207,7 @@ def leftovers(given, step, constants=ECMWF):
     return water, heat
 
 
-def detrained(given, constants=ECMWF, params=CloudscParams()):
+def detrained(given, constants=ECMWF, params=TiedtkeForbesParams()):
     """The condensate that the scheme accepts from convection, kg/m2 of a layer, and the frozen part of it."""
     convection, dt = given["convection"], given["dt"]
     mass = (given["p_int"][:-1] - given["p_int"][1:]) / constants.gravity
@@ -219,7 +219,7 @@ def detrained(given, constants=ECMWF, params=CloudscParams()):
     return amount * accepted, amount * accepted * (1 - warm)
 
 
-def without_excess(given, constants=ECMWF, params=CloudscParams()):
+def without_excess(given, constants=ECMWF, params=TiedtkeForbesParams()):
     """The columns after their excess vapour has condensed, with the amount as ``clipped``."""
     state = tidy(*(given[name] for name in ("T", "q", *SPECIES, "cover", "p")), constants, params)
     excess = excess_vapour(state.T, state.q, state.cover, given["p"], constants, params)
@@ -241,7 +241,7 @@ def check(step):
 @pytest.mark.parametrize("columns", ("no convection", "subsidence", "detrained cloud", "excess removed first",
                                      "low limit"))
 def test_heat_and_water_close(xp, dt, columns):
-    params = CloudscParams(least_condensate=1e-13) if columns == "low limit" else CloudscParams()
+    params = TiedtkeForbesParams(least_condensate=1e-13) if columns == "low limit" else TiedtkeForbesParams()
     given = many_columns(dt, mass_flux=columns == "subsidence", detrained=columns == "detrained cloud")
     mass = (given["p_int"][:-1] - given["p_int"][1:]) / ECMWF.gravity
     # Water that comes into the layers from outside, and the ice in it, kg/m2.
@@ -276,10 +276,10 @@ def test_detrained_snow_heats_the_air(xp):
 @both
 def test_tidying_twice_changes_nothing(xp):
     given = many_columns(600.)
-    once = tidy(*(given[name] for name in ("T", "q", *SPECIES, "cover", "p")), ECMWF, CloudscParams())
+    once = tidy(*(given[name] for name in ("T", "q", *SPECIES, "cover", "p")), ECMWF, TiedtkeForbesParams())
     if xp == "jax":
         once = load_jax().tree.map(load_jax().numpy.asarray, once)
-    for first, second in zip(once, tidy(*once, given["p"], ECMWF, CloudscParams())):
+    for first, second in zip(once, tidy(*once, given["p"], ECMWF, TiedtkeForbesParams())):
         np.testing.assert_array_equal(first, second)
 
 
@@ -316,17 +316,17 @@ def test_huangs_curves_in_jax():
 
 def test_the_constants_are_those_of_the_registry():
     from sympl import get_constant, reset_constants, set_constant
-    assert cloudsc_constants().curves is huang_curves
+    assert tiedtke_forbes_constants().curves is huang_curves
     names = dict(gravity=("gravitational_acceleration", "m/s^2"), r_dry=("gas_constant_of_dry_air", "J/kg/K"),
                  r_vap=("gas_constant_of_vapor_phase", "J/kg/K"),
                  cp_dry=("heat_capacity_of_dry_air_at_constant_pressure", "J/kg/K"),
                  latent_vapour=("latent_heat_of_condensation", "J/kg"), latent_fusion=("latent_heat_of_fusion", "J/kg"),
                  melting=("freezing_temperature_of_liquid_phase", "degK"))
     for field, (name, units) in names.items():
-        assert getattr(cloudsc_constants(), field) == get_constant(name, units), field
+        assert getattr(tiedtke_forbes_constants(), field) == get_constant(name, units), field
     set_constant("gravitational_acceleration", 5., "m/s^2")
     try:
-        assert cloudsc_constants().gravity == 5.
+        assert tiedtke_forbes_constants().gravity == 5.
     finally:
         reset_constants()
 
@@ -334,7 +334,7 @@ def test_the_constants_are_those_of_the_registry():
 @both
 @pytest.mark.parametrize("dt", (1., 7200.))
 def test_heat_and_water_close_with_climts_constants(xp, dt):
-    constants = cloudsc_constants()
+    constants = tiedtke_forbes_constants()
     given = many_columns(dt)
     step = run(xp, given, constants=constants)
     water, heat = leftovers(given, step, constants)

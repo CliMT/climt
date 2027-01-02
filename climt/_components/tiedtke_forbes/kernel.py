@@ -44,7 +44,7 @@ class Convection(NamedTuple):
     mass_flux: Any              # (n + 1, n_col), kg m-2 s-1, updraught plus (negative) downdraught
 
 
-class CloudscStep(NamedTuple):
+class TiedtkeForbesStep(NamedTuple):
     """The step's result. Temperature and vapour are changes, so that air in which nothing happens stays bit for bit; the
     rest are values, so that what is gone is exactly 0."""
     temperature_change: Any     # (n, n_col), K
@@ -450,8 +450,8 @@ def layer(xp, dt, k, d, up, x):
 
 # ---- the column ---------------------------------------------------------------------------------------------------
 
-def cloudsc(T, q, liquid, ice, rain, snow, cover, p, p_int, omega, heating, land, dt, constants, params, convection=None,
-            clipped=None) -> CloudscStep:
+def tiedtke_forbes(T, q, liquid, ice, rain, snow, cover, p, p_int, omega, heating, land, dt, constants, params, convection=None,
+                   clipped=None) -> TiedtkeForbesStep:
     """A step of ``dt`` seconds of ECMWF's cloud scheme, for columns with level 0 at the ground.
 
     ``T`` (K), the five water species (kg/kg), ``cover`` and ``p`` (Pa) are (n, n_col), ``p_int`` (n + 1, n_col). ``omega``
@@ -479,7 +479,7 @@ def cloudsc(T, q, liquid, ice, rain, snow, cover, p, p_int, omega, heating, land
     out = _run_down(xp, lambda up, x: layer(xp, dt, k, params, up, x), start(xp, T[-1], p[-1]), layers)
     for name in ("rain_flux", "snow_flux"):
         out[name] = xp.concatenate([out[name], zero[:1]])
-    return CloudscStep(**out)
+    return TiedtkeForbesStep(**out)
 
 
 def start(xp, T, p):

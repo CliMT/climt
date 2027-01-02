@@ -423,9 +423,9 @@ class TestBulkMicrophysics(ComponentBaseColumn, ComponentBase3D):
         return self.moisten(super(TestBulkMicrophysics, self).get_3d_input_state(component))
 
 
-class TestCloudSC(ComponentBaseColumn, ComponentBase3D):
+class TestTiedtkeForbesClouds(ComponentBaseColumn, ComponentBase3D):
     def get_component_instance(self):
-        return climt.CloudSC()
+        return climt.TiedtkeForbesClouds()
 
     def add_cloud(self, state):
         """Air from 290 K to 210 K, moist and dry layers in turn, with half a cover of cloud and all four species."""
@@ -440,10 +440,10 @@ class TestCloudSC(ComponentBaseColumn, ComponentBase3D):
         return state
 
     def get_1d_input_state(self, component=None):
-        return self.add_cloud(super(TestCloudSC, self).get_1d_input_state(component))
+        return self.add_cloud(super(TestTiedtkeForbesClouds, self).get_1d_input_state(component))
 
     def get_3d_input_state(self, component=None):
-        return self.add_cloud(super(TestCloudSC, self).get_3d_input_state(component))
+        return self.add_cloud(super(TestTiedtkeForbesClouds, self).get_3d_input_state(component))
 
 
 class TestGridScaleCondensation(ComponentBaseColumn, ComponentBase3D):
