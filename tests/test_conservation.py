@@ -594,11 +594,11 @@ class TestBulkMicrophysicsWaterConservation(TestBulkMicrophysicsConservation):
         assert np.isclose(change, self.get_quantity_forcing(after), rtol=0, atol=1e-12 * before)
 
 
-class TestCloudSCConservation(ConservationTestBase):
+class TestTiedtkeForbesCloudsConservation(ConservationTestBase):
     """c_pd T + L_v q - L_f (ice + snow) grows by L_f of the snow that lands: the air has that heat, the ground owes it."""
 
     def get_component_instance(self):
-        return climt.CloudSC()
+        return climt.TiedtkeForbesClouds()
 
     def modify_state(self, state):
         p = state["air_pressure"].values / 1e5
@@ -622,7 +622,7 @@ class TestCloudSCConservation(ConservationTestBase):
         return get_constant("latent_heat_of_fusion", "J/kg") * snow     # the step is one second
 
 
-class TestCloudSCWaterConservation(TestCloudSCConservation):
+class TestTiedtkeForbesCloudsWaterConservation(TestTiedtkeForbesCloudsConservation):
     """Vapour and the four species: the column loses what reaches the ground."""
 
     def get_quantity_amount(self, state):

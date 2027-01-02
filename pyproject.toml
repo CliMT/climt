@@ -85,8 +85,8 @@ include = ["climt", "climt.*"]
 
 [tool.setuptools.package-data]
 climt = [
-    # Of ECMWF's code in CloudSC.
-    "_components/cloudsc/LICENSE-APACHE-2.0",
+    # Of ECMWF's code in TiedtkeForbesClouds.
+    "_components/tiedtke_forbes/LICENSE-APACHE-2.0",
     "_data/ozone_profile.npy",
     "_data/atmospheric_properties/*.toml",
     "_data/cork/correlated_k/*.nc",

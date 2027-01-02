@@ -19,7 +19,7 @@ from sympl import get_constant
 from ..._core.saturation import _es_ice, _es_liquid, huang_dlnes_ice, huang_dlnes_liquid
 
 
-class CloudscParams(NamedTuple):
+class TiedtkeForbesParams(NamedTuple):
     """ECMWF's numbers. Each comment gives ECMWF's name and the unit; water is in kg per kg of air."""
     # what counts as cloud
     least_condensate: Any = 1e-8                        # RLMIN, kg/kg
@@ -89,7 +89,7 @@ class CloudscParams(NamedTuple):
     snow_evaporation_flux: Any = 0.00509                # RVRFACTOR
 
 
-class CloudscConstants(NamedTuple):
+class TiedtkeForbesConstants(NamedTuple):
     """The planet's constants, SI units. ``curves(T, xp)`` gives the saturation vapour pressure over liquid and over ice,
     Pa, and d ln e / dT of both, 1/K; ``xp`` is NumPy or its JAX twin."""
     gravity: float
@@ -105,7 +105,7 @@ class CloudscConstants(NamedTuple):
 # ---- climt's curves and constants ---------------------------------------------------------------------------------
 
 def huang_curves(T, xp):
-    """climt's saturation curves of water (Huang 2018) in the form of ``CloudscConstants.curves``. As in climt they are held
+    """climt's saturation curves of water (Huang 2018) in the form of ``TiedtkeForbesConstants.curves``. As in climt they are held
     at -100 C below that, where their slope is 0."""
     if xp is np:
         over_liquid, over_ice, slope_liquid, slope_ice = _es_liquid, _es_ice, huang_dlnes_liquid, huang_dlnes_ice
@@ -120,9 +120,9 @@ def huang_curves(T, xp):
             xp.where(held, 0., slope_liquid(celsius)), xp.where(held, 0., slope_ice(celsius)))
 
 
-def cloudsc_constants():
+def tiedtke_forbes_constants():
     """The constants of the loaded planet from sympl's registry, with climt's saturation curves of water."""
-    return CloudscConstants(
+    return TiedtkeForbesConstants(
         gravity=float(get_constant("gravitational_acceleration", "m/s^2")),
         r_dry=float(get_constant("gas_constant_of_dry_air", "J/kg/K")),
         r_vap=float(get_constant("gas_constant_of_vapor_phase", "J/kg/K")),

@@ -1,10 +1,10 @@
-"""One column of climt's components with CloudSC over a slab of water: what it takes to keep a cloud when a boundary layer or
+"""One column of climt's components with TiedtkeForbesClouds over a slab of water: what it takes to keep a cloud when a boundary layer or
 convection moves the air.
 
-    python scripts/experiments/cloudsc/column_over_water.py
+    python scripts/experiments/tiedtke_forbes/column_over_water.py
 
-prints how much cloud is lost when the cover is not carried with it, the table of docs/user-guide/cloudsc.qmd. Takes about
-20 s. tests/test_cloudsc.py uses the column too.
+prints how much cloud is lost when the cover is not carried with it, the table of docs/user-guide/tiedtke_forbes_clouds.qmd. Takes about
+20 s. tests/test_tiedtke_forbes.py uses the column too.
 """
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timedelta
@@ -14,8 +14,8 @@ import numpy as np
 from sympl import register_tracer
 
 import climt
-from climt import CloudSC
-from climt._components.cloudsc.params import cloudsc_constants, huang_curves
+from climt import TiedtkeForbesClouds
+from climt._components.tiedtke_forbes.params import tiedtke_forbes_constants, huang_curves
 
 T, Q, LIQUID, ICE, RAIN, SNOW, COVER = (
     "air_temperature", "specific_humidity", "cloud_liquid_water_mixing_ratio", "cloud_ice_mixing_ratio",
@@ -34,7 +34,7 @@ def register_tracers(cover=True):
 
 def start_state(components, surface, levels=20, cloud_from=.85, cloud_to=.4):
     """Air of 70 % humidity with an overcast, saturated cloud between two values of p / p_s."""
-    c = cloudsc_constants()
+    c = tiedtke_forbes_constants()
     state = climt.get_default_state(components, grid_state=climt.get_grid(nx=1, ny=1, nz=levels))
     p = state["air_pressure"].values
     temperature = np.maximum(surface * (p / 1e5)**.19, 210.)
@@ -52,14 +52,14 @@ def start_state(components, surface, levels=20, cloud_from=.85, cloud_to=.4):
 
 
 class Column:
-    """Boundary layer, CloudSC and a slab of water with prescribed cooling of the air, in steps of 10 minutes."""
+    """Boundary layer, TiedtkeForbesClouds and a slab of water with prescribed cooling of the air, in steps of 10 minutes."""
 
     def __init__(self, surface, cooling=2., convection=None, **start):
-        self.layer, self.clouds, self.convection = climt.StableBoundaryLayer(surface_fluxes="external"), CloudSC(), convection
+        self.layer, self.clouds, self.convection = climt.StableBoundaryLayer(surface_fluxes="external"), TiedtkeForbesClouds(), convection
         slab = climt.CodronOcean(ekman=False, gent_mcwilliams=False, diffusion=False)
         self.surface = climt.CoupledSurface([climt.Surface(slab, "sea")])
         self.state = start_state([self.layer, self.clouds, slab] + ([convection] if convection else []), surface, **start)
-        self.c = cloudsc_constants()
+        self.c = tiedtke_forbes_constants()
         interfaces = self.state["air_pressure_on_interface_levels"]
         for name, value in {"downwelling_shortwave": 10., "upwelling_shortwave": 1., "downwelling_longwave": 0.,
                             "upwelling_longwave": 0.}.items():                              # seen by the slab only
@@ -141,7 +141,7 @@ def main():
     print("Surface at 288 K, cooling of 2 K a day. Lost: cloud that arrives in layers without cover, "
           "and becomes vapour.\n")
     print("| | Cover carried | Lost, g/m2 in a day | Liquid after a day, g/m2 | Ice | Largest cover | Liquid, mean "
-          "| Ice, mean | Rain of CloudSC, kg/m2 |")
+          "| Ice, mean | Rain of TiedtkeForbesClouds, kg/m2 |")
     print("|---|---|---|---|---|---|---|---|---|")
     # A process for each, because the registered tracers are global.
     with ProcessPoolExecutor(3, mp_context=get_context("spawn"), max_tasks_per_child=1) as pool:

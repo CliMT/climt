@@ -9,16 +9,16 @@ from sympl import Stepper, get_constant, get_tracer_names
 from ..._core.atmospheric_properties import get_active_condensible
 from ..._core.condensibles import require_liquid_condensible
 from ..._core.jax_support import array_namespace, is_jax_array
-from .kernel import cloudsc, excess_vapour, tidy
-from .params import CloudscParams, cloudsc_constants
+from .kernel import tiedtke_forbes, excess_vapour, tidy
+from .params import TiedtkeForbesParams, tiedtke_forbes_constants
 
-_ECMWF = CloudscParams()
+_ECMWF = TiedtkeForbesParams()
 _JAX_PARAMETER_FIELDS = (
     "critical_humidity", "erosion_rate", "snow_threshold", "rain_threshold_land", "rain_threshold_sea", "droplets_land",
     "droplets_sea", "ice_fall_speed", "snow_fall_speed", "rain_fall_speed", "least_condensate")
 
 
-class CloudSC(Stepper):
+class TiedtkeForbesClouds(Stepper):
     """
     Clouds with ice, rain and snow: a port of CLOUDSC, the cloud scheme of ECMWF's forecast model. For Earth only: many of its
     numbers are fits for water in Earth's air.
@@ -119,15 +119,15 @@ class CloudSC(Stepper):
                  snow_fall_speed=_ECMWF.snow_fall_speed, rain_fall_speed=_ECMWF.rain_fall_speed,
                  least_condensate=_ECMWF.least_condensate, **kwargs):
         if get_active_condensible() != "water":
-            raise ValueError("CloudSC is for water on Earth; the active condensible is {!r}. climt.BulkMicrophysics follows "
+            raise ValueError("TiedtkeForbesClouds is for water on Earth; the active condensible is {!r}. climt.BulkMicrophysics follows "
                              "the active condensible.".format(get_active_condensible()))
-        require_liquid_condensible("CloudSC")
+        require_liquid_condensible("TiedtkeForbesClouds")
         _warn_if_cloud_travels_without_cover()
         given = locals()
-        self._params = CloudscParams(**{name: float(given[name]) for name in _JAX_PARAMETER_FIELDS})
-        self._constants = cloudsc_constants()
+        self._params = TiedtkeForbesParams(**{name: float(given[name]) for name in _JAX_PARAMETER_FIELDS})
+        self._constants = tiedtke_forbes_constants()
         self._liquid_density = float(get_constant("density_of_liquid_phase", "kg/m^3"))
-        super(CloudSC, self).__init__(**kwargs)
+        super(TiedtkeForbesClouds, self).__init__(**kwargs)
 
     def jax_parameters(self):
         """The numbers that ``with_jax_parameters`` replaces, by name."""
@@ -194,8 +194,8 @@ def _step(T, q, liquid, ice, rain, snow, cover, p, p_int, omega, longwave, short
     excess = xp.where(frozen & (state.T + heat * excess > instant), 0., excess)
     state = state._replace(T=state.T + heat * excess, q=state.q - excess)
 
-    new = cloudsc(**state._asdict(), p=p, p_int=p_int, omega=omega, heating=longwave + shortwave, land=land, dt=dt,
-                  constants=constants, params=params, clipped=excess)
+    new = tiedtke_forbes(**state._asdict(), p=p, p_int=p_int, omega=omega, heating=longwave + shortwave, land=land, dt=dt,
+                         constants=constants, params=params, clipped=excess)
     cover = xp.where(new.liquid + new.ice > 0, new.cover, 0.)
     return (state.T + new.temperature_change, state.q + new.vapour_change, new.liquid, new.ice, new.rain, new.snow, cover,
             dt * new.rain_flux[0], dt * new.snow_flux[0])

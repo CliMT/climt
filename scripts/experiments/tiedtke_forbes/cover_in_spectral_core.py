@@ -1,8 +1,8 @@
-"""How the spectral core carries the cloud cover of CloudSC: 6 h of a cloudy region in a wind of 25 m/s, 64 x 32 cells and 28
-levels, in steps of 10 minutes. CloudSC steps itself after the core. Takes about 15 s.
+"""How the spectral core carries the cloud cover of TiedtkeForbesClouds: 6 h of a cloudy region in a wind of 25 m/s, 64 x 32 cells and 28
+levels, in steps of 10 minutes. TiedtkeForbesClouds steps itself after the core. Takes about 15 s.
 
-    python scripts/experiments/cloudsc/cover_in_spectral_core.py            # the cover is a tracer, beside the four species
-    python scripts/experiments/cloudsc/cover_in_spectral_core.py --bare     # it is not
+    python scripts/experiments/tiedtke_forbes/cover_in_spectral_core.py            # the cover is a tracer, beside the four species
+    python scripts/experiments/tiedtke_forbes/cover_in_spectral_core.py --bare     # it is not
 
 Printed are the cover that the core leaves behind, the cloud in the air, and the cloud that had arrived without cover so far,
 which the scheme turned into vapour. Cloud and losses are means over the globe.
@@ -28,7 +28,7 @@ def main(carried):
         register_tracer(name, "kg/kg")
     if carried:
         register_tracer(COVER, "dimensionless")
-    core, clouds = gfs_dynamical_core.GFSDynamicalCore(), climt.CloudSC()
+    core, clouds = gfs_dynamical_core.GFSDynamicalCore(), climt.TiedtkeForbesClouds()
     state = {}
     for component in (clouds, core):                    # the core last: it needs the shape of the grid
         state.update(climt.get_default_state([component], grid_state=climt.get_grid(nx=64, ny=32, nz=28)))

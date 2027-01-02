@@ -1,7 +1,7 @@
-"""A column that is lifted for 12 h and left alone for 12 h, with CloudSC and with SundqvistCondensation: the tables of
-docs/user-guide/cloudsc.qmd. Takes about 20 s.
+"""A column that is lifted for 12 h and left alone for 12 h, with TiedtkeForbesClouds and with SundqvistCondensation: the tables of
+docs/user-guide/tiedtke_forbes_clouds.qmd. Takes about 20 s.
 
-    python scripts/experiments/cloudsc/lifted_column.py
+    python scripts/experiments/tiedtke_forbes/lifted_column.py
 
 50 layers, 75 % humidity at the start, lifting of up to 0.15 Pa/s between 200 and 900 hPa, cooling of 1.5 K a day below
 200 hPa. The vertical motion and the cooling act in steps of 30 s, whatever the step of the cloud scheme.
@@ -11,9 +11,9 @@ from datetime import datetime, timedelta
 import numpy as np
 
 import climt
-from climt import CloudSC
-from climt._components.cloudsc import component as cloudsc
-from climt._components.cloudsc.params import CloudscConstants, cloudsc_constants, huang_curves
+from climt import TiedtkeForbesClouds
+from climt._components.tiedtke_forbes import component as tiedtke_forbes
+from climt._components.tiedtke_forbes.params import TiedtkeForbesConstants, tiedtke_forbes_constants, huang_curves
 
 HOUR = 3600.
 LIFTING = 12 * HOUR
@@ -26,7 +26,7 @@ def lift(component, seconds, surface=288., hours=24., omega=True, heating=True, 
     """Runs the column with steps of ``seconds``. ``omega`` and ``heating``: whether the scheme is told about them. ``taken``
     is the vapour, kg/m2, that the scheme took from the air between the pressures of LAYERS, ``left`` the water in cloud and
     precipitation that is still in the air at the end."""
-    c = cloudsc_constants()
+    c = tiedtke_forbes_constants()
     p_int = np.linspace(1e5, 50., layers + 1)[:, None]
     p, dp = .5 * (p_int[1:] + p_int[:-1]), p_int[:-1] - p_int[1:]
     T = np.maximum(surface * (p / 1e5)**.19, 210.)
@@ -76,44 +76,44 @@ def _force(T, q, w, cooling, p, seconds, c):
 
 
 def _as_jax(component, state):
-    if not isinstance(component, CloudSC):
+    if not isinstance(component, TiedtkeForbesClouds):
         return {name: state[name] for name in (*component.input_properties, "time")}     # it remembers its last call by time
     import jax
     return {name: value if name in ("area_type", "time") else jax.numpy.asarray(value) for name, value in state.items()}
 
 
 def ecmwf_curves(T, xp):
-    """ECMWF's saturation curves, Tetens' form, as ``CloudscConstants.curves``: e over liquid and over ice, Pa, and
+    """ECMWF's saturation curves, Tetens' form, as ``TiedtkeForbesConstants.curves``: e over liquid and over ice, Pa, and
     d ln e / dT, 1/K."""
     return (611.21 * xp.exp(17.502 * (T - 273.16) / (T - 32.19)), 611.21 * xp.exp(22.587 * (T - 273.16) / (T + .7)),
             17.502 * (273.16 - 32.19) / (T - 32.19)**2, 22.587 * (273.16 + .7) / (T + .7)**2)
 
 
-#: The constants of ECMWF's input.h5. tests/test_cloudsc_kernel.py compares them with those and runs the scheme with them.
-ECMWF = CloudscConstants(gravity=9.80665, r_dry=287.0596736665907, r_vap=461.5249933083879, cp_dry=1004.7088578330674,
-                         latent_vapour=2.5008e6, latent_fusion=3.337e5, melting=273.16, curves=ecmwf_curves)
+#: The constants of ECMWF's input.h5. tests/test_tiedtke_forbes_kernel.py compares them with those and runs the scheme with them.
+ECMWF = TiedtkeForbesConstants(gravity=9.80665, r_dry=287.0596736665907, r_vap=461.5249933083879, cp_dry=1004.7088578330674,
+                               latent_vapour=2.5008e6, latent_fusion=3.337e5, melting=273.16, curves=ecmwf_curves)
 
 
 def with_ecmwfs_constants():
-    component = CloudSC()
+    component = TiedtkeForbesClouds()
     component._constants = ECMWF
     return component
 
 
 def without_evaporation(surface=288.):
     """The column at 600 s with the two factors, which are not keywords of the component, set to 0."""
-    usual = cloudsc._ECMWF
-    cloudsc._ECMWF = usual._replace(rain_evaporation_factor=0., snow_evaporation_factor=0.)
+    usual = tiedtke_forbes._ECMWF
+    tiedtke_forbes._ECMWF = usual._replace(rain_evaporation_factor=0., snow_evaporation_factor=0.)
     try:
-        return lift(CloudSC(), 600, surface=surface)
+        return lift(TiedtkeForbesClouds(), 600, surface=surface)
     finally:
-        cloudsc._ECMWF = usual
+        tiedtke_forbes._ECMWF = usual
 
 
 def main():
     import jax
     jax.config.update("jax_enable_x64", True)
-    scheme, low, other = CloudSC(), CloudSC(least_condensate=1e-13), climt.SundqvistCondensation()
+    scheme, low, other = TiedtkeForbesClouds(), TiedtkeForbesClouds(least_condensate=1e-13), climt.SundqvistCondensation()
     show = lambda label, r: print(f"| {label} | {r['ground']:.2f} | {r['snow']:.2f} | {r['liquid']:.0f} | {r['ice']:.0f} |")  # noqa
 
     print("24 h; liquid and ice are means over the 12 h of lifting\n")
@@ -140,7 +140,7 @@ def main():
                 ("Sundqvist, equilibrium closure", dict(closure="equilibrium")),
                 ("Sundqvist, both", dict(closure="equilibrium", use_rain_evaporation=False)))
     for surface, usual in ((288., warm[600]), (262., cold)):
-        runs = [("CloudSC", usual), ("CloudSC, rain and snow do not evaporate", without_evaporation(surface))]
+        runs = [("TiedtkeForbesClouds", usual), ("TiedtkeForbesClouds, rain and snow do not evaporate", without_evaporation(surface))]
         runs += [(label, lift(climt.SundqvistCondensation(**options), 600, surface=surface)) for label, options in variants]
         for label, r in runs:
             amounts = " | ".join(f"{x + 0.:.2f}" for x in (*r["taken"][4:0:-1], r["taken"][0], r["left"]))
