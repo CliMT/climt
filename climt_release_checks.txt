@@ -11,6 +11,9 @@ Core release (climt)
 * merge develop into master through a pull request, with a merge commit
 * publish a GitHub release tagged vX.Y.Z, with master as its target (runs
   release_climt.yml)
+* once the release is on PyPI, publish its docs from CliMT/climt-docs: merge next
+  into main if its pages describe this release; if there is nothing to merge, run
+  the build workflow on main by hand, so that the site is built with the new climt
 
 Companion release (climt-fortran)
 ---------------------------------

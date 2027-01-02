@@ -1,6 +1,6 @@
 """Is the live demo's cold, non-isothermal top a CORK artifact, or the setup?
 
-The committed cork-vs-RRTMG experiment (docs/experiments/2026-06-05-cork-co2-bands)
+The committed cork-vs-RRTMG experiment (the post 2026-06-05-cork-co2-bands in climt-docs)
 compares MOIST RCE with convection. The live demo is a different animal: dry,
 no convection, pure radiative equilibrium with prescribed surface shortwave. So
 run that exact configuration with RRTMG-LW in place of CORK-LW and compare the

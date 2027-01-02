@@ -5,6 +5,9 @@ History
 Unreleased
 ----------
 
+* **Moved** — the docs site, its figure scripts and its tests are in their own repository,
+  https://github.com/CliMT/climt-docs. The address https://climt.github.io/climt/ does not change.
+  ``make docs``, ``servedocs``, ``experiments`` and ``experiments-check`` are gone from climt's Makefile.
 * **Added** — ``examples/simcloud_test/amip_runs.py --radiation socrates``: the JAX AMIP's physics
   (``examples/amip/physics.py``, as ``--radiation cork``) with SOCRATES's GA9 shortwave and
   longwave (maximum-random overlap) in place of CORK's radiation and ``CorkCloudOptics``, so a

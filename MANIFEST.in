@@ -14,4 +14,4 @@ recursive-exclude climt *.pyc *.mod *.o *.c *.a
 recursive-exclude * __pycache__
 prune tests/__pycache__
 
-recursive-include docs *.rst conf.py Makefile make.bat *.jpg *.png *.gif
+include docs/climt_logo.jpg

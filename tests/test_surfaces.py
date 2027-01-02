@@ -5,8 +5,6 @@ fields, ``last_closure``, ``interface_residual``, exact restart, and a surface o
 another (``over=``: sea ice over the ocean, with a stub ice).
 """
 import copy
-import os
-import re
 from datetime import timedelta
 
 import numpy as np
@@ -1645,59 +1643,6 @@ def test_stacking_argument_checks():
     with pytest.raises(ValueError, match="cover") as error:
         surface.prime(state, recompute=True)
     assert str(int((sea & ~basin).sum())) in str(error.value)
-
-
-# --- the user guide --------------------------------------------------------------------------
-
-
-def guide_blocks():
-    """The python blocks of the user guide's "Coupling every surface"."""
-    path = os.path.join(os.path.dirname(__file__), "..", "docs", "user-guide", "codron_ocean.qmd")
-    with open(path, encoding="utf-8") as f:
-        section = f.read().split("### Coupling every surface\n")[1].split("\n## ")[0]
-    return re.findall(r"``` python\n(.*?)```", section, flags=re.S)
-
-
-def test_user_guide_configurations_run(monkeypatch):
-    """Every list the guide builds steps for an hour, through the guide's own loop."""
-    built = []
-
-    def recording(surfaces):
-        built.append(CoupledSurface(surfaces))
-        return built[-1]
-
-    monkeypatch.setattr(climt, "CoupledSurface", recording)
-    amip, others, loop, initial = guide_blocks()
-    names = {"sst": sst_dataset(), "ice": StubIce()}
-    exec(amip, names)
-    exec(others, names)
-    assert len(built) == 6
-    # Every bucket has the boundary layer's latent heat, not its own default.
-    buckets = [s.model for surface in built for s in surface.surfaces
-               if isinstance(s.model, BucketHydrology)]
-    assert len(buckets) == 4
-    assert {bucket._l for bucket in buckets} == {
-        sympl.get_constant("latent_heat_of_condensation", "J kg^-1")}
-
-    def dycore(state, dt):
-        stub_atmosphere_step(state)
-        return {}, state
-
-    for i, surface in enumerate(built):
-        everywhere_sea = i == 1
-        if i == 5:
-            state = ice_state()[0]
-        else:
-            state = earth_state(land=not everywhere_sea, land_ice=not everywhere_sea,
-                                extra=(SecondBEST(),) if i == 4 else ())[0]
-            set_stress(state)
-            add_land_ice(state)        # for the albedos, which RRTMG's default state has
-        names.update(state=state, surface=surface, dycore=dycore, dt=DT, n_steps=6)
-        exec(initial, names)
-        exec(loop, names)
-        assert surface.state_on_boundary(), i
-        assert surface.interface_residual is not None and abs(surface.interface_residual) < 1e-12, i
-        assert np.isfinite(values(names["state"]["surface_temperature"])).all(), i
 
 
 # --- implicit land-ice skin ------------------------------------------------------------------

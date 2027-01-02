@@ -13,7 +13,7 @@ SOCRATES spectral file. The recipe's `format` picks the back end:
 Design: `docs/superpowers/specs/2026-12-14-unified-spectral-builder-design.md`.
 
 User guide (install, HITRAN and MT_CKD cache, offline mode, citations, using a
-built file in climt): `docs/radiative-transfer/table-generation.qmd`.
+built file in climt): https://climt.github.io/climt/radiative-transfer/table-generation.html.
 
 Install with `pip install -e '.[dev]'` (includes `hitran-api==1.3.0.0`), or
 `scripts/bootstrap_dev_env.sh` then `python scripts/verify_dev_env.py --strict`.

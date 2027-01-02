@@ -73,7 +73,7 @@ Or run the full batch via `examples/aquaplanet/run_all.sh`.
 
 Each run writes one `climt.io` store, `{out}/{planet}_{mode}[_cork][_jax]/`,
 through a single `OutputPlan` (`make_plan` in `run.py`; see the
-[output plans guide](../../docs/user-guide/output.qmd)):
+[output plans guide](https://climt.github.io/climt/user-guide/output.html)):
 
 - `time_mean_1d_global_mean`: daily area-weighted means of the profiles
   (`air_temperature`, `specific_humidity`, `eastward_wind`,
